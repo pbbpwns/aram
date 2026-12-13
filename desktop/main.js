@@ -1,5 +1,5 @@
 // ARAM: Mayhem augment overlay. Main process: game polling, augment data, OCR, tray and the click-through overlay window.
-const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, Menu, nativeImage, safeStorage, screen, session, shell, Tray } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, Menu, nativeImage, nativeTheme, safeStorage, screen, session, shell, Tray } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const https = require('https');
@@ -30,7 +30,7 @@ let watching = false;
 let captureError = null;
 let quitting = false;
 
-const SETTINGS_DEFAULTS = { overlayEnabled: true, showWindowAtLaunch: true, platform: 'sg2' };
+const SETTINGS_DEFAULTS = { overlayEnabled: true, showWindowAtLaunch: true, platform: 'sg2', theme: 'system' };
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...SETTINGS_DEFAULTS };
 try { settings = { ...SETTINGS_DEFAULTS, ...JSON.parse(fs.readFileSync(settingsPath(), 'utf8')) }; } catch { /* first run */ }
@@ -207,6 +207,7 @@ function uiState() {
     updateVersion: latest && newerVersion(latest, app.getVersion()) ? latest : null,
     overlayEnabled: settings.overlayEnabled,
     showWindowAtLaunch: settings.showWindowAtLaunch,
+    theme: settings.theme,
     // Login items only make sense for the installed app, not a development run.
     openAtLogin: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
     match: withPlayerInfo(match),
@@ -262,6 +263,8 @@ function setSetting(key, value) {
     settings[key] = value;
     fs.writeFileSync(settingsPath(), `${JSON.stringify(settings, null, 2)}\n`);
     if (key === 'platform') lookupMatch();
+    // System / Light / Dark for the app window (the in-game overlay always stays dark).
+    if (key === 'theme') nativeTheme.themeSource = value;
   }
   applyOverlay();
   refreshUi();
@@ -287,7 +290,7 @@ function showSettings() {
     maximizable: false,
     fullscreenable: false,
     title: 'ARAM Overlay',
-    backgroundColor: '#141618',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141618' : '#f4f1e8',
     show: false,
     webPreferences: { preload: path.join(__dirname, 'settings-preload.js') },
   });
@@ -524,6 +527,7 @@ app.whenReady().then(async () => {
     tray = new Tray(path.join(__dirname, 'tray.png'));
     tray.on('click', () => tray.popUpContextMenu());
   }
+  nativeTheme.themeSource = settings.theme;
   if (process.env.ARAM_RIOT_KEY) setRiotKey(process.env.ARAM_RIOT_KEY);
   ipcMain.handle('settings:state', () => uiState());
   ipcMain.on('settings:set', (event, key, value) => setSetting(key, value));

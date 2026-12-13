@@ -5,7 +5,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://opgg-static.akamaized.net; style-src 'self' 'unsafe-inline'">
   <title>ARAM Overlay</title>
   <style>
-    :root { color-scheme: dark; --bg: #141618; --panel: #1c1f21; --line: #2e3235; --text: #ece9e1; --muted: #9a998f; --gold: #e7bf55; --green: #7fc48c; --amber: #d7a24a; }
+    :root { color-scheme: dark; --bg: #141618; --panel: #1c1f21; --line: #2e3235; --text: #ece9e1; --muted: #9a998f; --gold: #e7bf55; --accent: #e7bf55; --green: #7fc48c; --amber: #d7a24a;
+      --red: #e07a72; --blue: #6ea8e6; --track: #3a3e41; --knob: #f4f1e8; --well: #2a2e31; --field: #121416; --card-a: #1f2a33; --card-b: #101417; }
+    /* Light theme: the website's light palette. Theme follows the app setting (System / Light / Dark) via nativeTheme. */
+    @media (prefers-color-scheme: light) {
+      :root { color-scheme: light; --bg: #f4f1e8; --panel: #fffdf7; --line: #d2cec2; --text: #20231f; --muted: #6b6a62; --gold: #9a6710; --accent: #d9a832; --green: #3f8a4f; --amber: #b7791f;
+        --red: #b5473f; --blue: #2f6fb3; --track: #d2cec2; --knob: #fffdf7; --well: #ebe7dc; --field: #fffdf7; --card-a: #fffdf7; --card-b: #ebe7dc; }
+    }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; }
     body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, 'Segoe UI', sans-serif; user-select: none; -webkit-user-select: none; }
@@ -19,10 +25,10 @@
     .match-title { display: flex; justify-content: space-between; margin-bottom: 8px; font-weight: 600; }
         .match-empty { margin: auto; color: var(--muted); text-align: center; font-size: 12px; }
     .team-name { margin: 8px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-    .team-name.blue { color: #6ea8e6; } .team-name.red { color: #e07a72; }
+    .team-name.blue { color: var(--blue); } .team-name.red { color: var(--red); }
     .player { display: grid; grid-template-columns: 26px 1fr; align-items: center; gap: 9px; padding: 2px 6px; border-left: 2px solid transparent; border-radius: 4px; }
-    .player.me { border-left-color: var(--gold); background: rgba(231, 191, 85, 0.08); }
-    .player img { width: 26px; height: 26px; border-radius: 4px; background: #2a2e31; }
+    .player.me { border-left-color: var(--accent); background: rgba(231, 191, 85, 0.08); }
+    .player img { width: 26px; height: 26px; border-radius: 4px; background: var(--well); }
     .player strong { display: block; overflow: hidden; font-weight: 600; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
     .player small { display: block; overflow: hidden; color: var(--muted); font-size: 11.5px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
     .status { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
@@ -40,33 +46,33 @@
     label.row[hidden] { display: none; }
     .switch { position: relative; flex: none; width: 34px; height: 20px; }
     .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-    .switch i { position: absolute; inset: 0; border-radius: 10px; background: #3a3e41; transition: background 0.15s; pointer-events: none; }
-    .switch i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #f4f1e8; transition: transform 0.15s; }
-    .switch input:checked + i { background: var(--gold); }
+    .switch i { position: absolute; inset: 0; border-radius: 10px; background: var(--track); transition: background 0.15s; pointer-events: none; }
+    .switch i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: transform 0.15s; }
+    .switch input:checked + i { background: var(--accent); }
     .switch input:checked + i::after { transform: translateX(14px); }
-    .switch input:focus-visible + i { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
     .riot { margin-top: 14px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
     .riot-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .riot small { display: block; color: var(--muted); font-size: 11.5px; }
-    .riot small.error { color: #e07a72; }
-    .riot select, .riot input { box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: #121416; color: var(--text); padding: 5px 8px; font: inherit; }
+    .riot small.error { color: var(--red); }
+    #theme, .riot select, .riot input { box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--text); padding: 5px 8px; font: inherit; }
     .riot form { display: flex; gap: 8px; margin-top: 8px; }
     .riot input { flex: 1; min-width: 0; -webkit-user-select: text; user-select: text; }
     .update { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 10px 14px; border: 1px solid rgba(231, 191, 85, 0.45); border-radius: 10px; color: var(--gold); }
     .update[hidden] { display: none; }
     footer { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 18px; color: var(--muted); font-size: 12px; }
     button { border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); padding: 5px 11px; font: inherit; cursor: pointer; }
-    button:hover, button:focus-visible { border-color: var(--gold); outline: none; }
+    button:hover, button:focus-visible { border-color: var(--accent); outline: none; }
     button.link { border: 0; padding: 0; color: var(--gold); }
     /* Result screen after a game; #card is exactly what Share copies. */
     #result { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--bg); }
     #result[hidden] { display: none; }
-    #card { width: 740px; box-sizing: border-box; padding: 22px 24px 16px; border-radius: 14px; background: linear-gradient(160deg, #1f2a33, #101417 60%); border: 1px solid var(--line); }
+    #card { width: 740px; box-sizing: border-box; padding: 22px 24px 16px; border-radius: 14px; background: linear-gradient(160deg, var(--card-a), var(--card-b) 60%); border: 1px solid var(--line); }
     #card.win { border-color: rgba(231, 191, 85, 0.55); }
     #card.loss { border-color: rgba(224, 122, 114, 0.5); }
     .card-head { display: flex; align-items: baseline; justify-content: space-between; }
     .card-head h2 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: 0.06em; }
-    #card.win h2 { color: var(--gold); } #card.loss h2 { color: #e07a72; }
+    #card.win h2 { color: var(--gold); } #card.loss h2 { color: var(--red); }
     .card-head span { color: var(--muted); font-size: 12.5px; }
     .mvp { display: flex; align-items: center; gap: 12px; margin: 14px 0 12px; padding: 10px 12px; border-radius: 10px; background: rgba(231, 191, 85, 0.1); }
     .mvp img { width: 44px; height: 44px; border-radius: 8px; }
@@ -84,7 +90,7 @@
     .final .cs { color: var(--muted); }
     .card-foot { display: flex; justify-content: space-between; margin-top: 12px; color: var(--muted); font-size: 11px; }
     .result-actions { display: flex; gap: 10px; }
-    .result-actions .primary { border-color: var(--gold); color: var(--gold); }
+    .result-actions .primary { border-color: var(--accent); color: var(--gold); }
   </style>
 </head>
 <body>
@@ -110,6 +116,10 @@
       <label class="row">
         <span>Show this window at launch</span>
         <span class="switch"><input type="checkbox" id="showWindowAtLaunch"><i></i></span>
+      </label>
+      <label class="row">
+        <span>Theme</span>
+        <select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
       </label>
       <label class="row" id="loginRow" hidden>
         <span>Launch at login</span>

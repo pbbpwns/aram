@@ -8,6 +8,7 @@ function render(state) {
   $('dot').className = `dot ${state.tone}`;
   $('overlayEnabled').checked = state.overlayEnabled;
   $('showWindowAtLaunch').checked = state.showWindowAtLaunch;
+  $('theme').value = state.theme;
   $('loginRow').hidden = state.openAtLogin === null;
   $('openAtLogin').checked = Boolean(state.openAtLogin);
   $('update').hidden = !state.updateVersion;
@@ -120,6 +121,7 @@ $('share').addEventListener('click', async () => {
 $('closeResult').addEventListener('click', () => { window.aram.dismissResult(); renderResult(null); });
 window.aram.onResult(renderResult);
 
+$('theme').addEventListener('change', (event) => window.aram.set('theme', event.target.value));
 $('platform').addEventListener('change', (event) => window.aram.set('platform', event.target.value));
 $('riotForm').addEventListener('submit', (event) => {
   event.preventDefault();
