@@ -1,5 +1,6 @@
 // ARAM: Mayhem augment overlay. Main process: game polling, augment data, OCR, tray and the click-through overlay window.
 const { app, BrowserWindow, desktopCapturer, ipcMain, Menu, nativeImage, screen, session, Tray } = require('electron');
+const { execFile } = require('child_process');
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
@@ -54,6 +55,30 @@ function liveGame() {
   });
 }
 
+// macOS: League's game window in screen points, via JXA (no extra permission beyond Screen Recording, which exposes window names).
+// layer 0 is an ordinary titled window, i.e. League's Windowed mode.
+const WINDOW_SCRIPT = `
+ObjC.import('CoreGraphics');
+const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));
+let found = null;
+for (let i = 0; i < list.count && !found; i += 1) {
+  const window = list.objectAtIndex(i);
+  if (ObjC.unwrap(window.objectForKey('kCGWindowName')) !== 'League of Legends (TM) Client') continue;
+  const bounds = window.objectForKey('kCGWindowBounds');
+  found = { layer: ObjC.unwrap(window.objectForKey('kCGWindowLayer')) };
+  for (const key of ['X', 'Y', 'Width', 'Height']) found[key.toLowerCase()] = ObjC.unwrap(bounds.objectForKey(key));
+}
+JSON.stringify(found);`;
+
+function leagueWindow() {
+  if (process.platform !== 'darwin') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile('osascript', ['-l', 'JavaScript', '-e', WINDOW_SCRIPT], { timeout: 2000 }, (error, stdout) => {
+      try { resolve(error ? null : JSON.parse(stdout)); } catch { resolve(null); }
+    });
+  });
+}
+
 function championSlug(game) {
   const me = game && game.activePlayer;
   const player = me && (game.allPlayers || []).find((entry) => (me.riotId && entry.riotId === me.riotId) || entry.summonerName === me.summonerName);
@@ -70,8 +95,12 @@ function setChampion(next) {
   setStatus(champion ? `In game: ${overlayData.champions[champion].name}` : 'Waiting for a game');
 }
 
+let lastWindow = 'null';
 async function pollGame() {
   setChampion(DEMO_IMAGE ? DEMO_CHAMPION : championSlug(await liveGame()));
+  const window = JSON.stringify(champion && !DEMO_IMAGE ? await leagueWindow() : null);
+  if (window !== lastWindow) overlayWindow.webContents.send('league-window', JSON.parse(window));
+  lastWindow = window;
   setTimeout(pollGame, LIVE_POLL_MS);
 }
 

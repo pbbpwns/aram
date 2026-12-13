@@ -9,6 +9,8 @@
   const CARD_OFFSETS = [-0.34, 0, 0.34];
   const NAME_BOX = { top: 0.395, bottom: 0.43, halfWidth: 0.12 };
   const BUTTON_BOX = { top: 0.692, bottom: 0.718, halfWidth: 0.025 };
+  // League's Windowed-mode title bar on macOS, in points (measured on a MacBook Air).
+  const TITLE_BAR_POINTS = 32;
   const OCR_CHARACTERS = " !',-2:?ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
   const wholeFrame = (frame) => ({ left: 0, top: 0, width: frame.width, height: frame.height });
@@ -29,6 +31,13 @@
     let bottom = frame.height;
     while (bottom > (frame.height * 3) / 4 && blackRow(bottom - 1)) bottom -= 1;
     return { left: 0, top, width: frame.width, height: bottom - top };
+  }
+
+  // League's window bounds in screen points (title bar included) -> game area in capture pixels.
+  function windowArea(bounds, pixelsPerPoint) {
+    const top = Math.round((bounds.y + TITLE_BAR_POINTS) * pixelsPerPoint);
+    const left = Math.round(bounds.x * pixelsPerPoint);
+    return { left, top, width: Math.round(bounds.width * pixelsPerPoint), height: Math.round((bounds.height - TITLE_BAR_POINTS) * pixelsPerPoint) };
   }
 
   function boxAt(area, offset, box) {
@@ -60,6 +69,7 @@
   // Reroll buttons are dark brown with a gold rim (warm) while a reroll is left, and grey once it has been used.
   const isWarm = (r, g, b) => r >= 45 && r > g && g > b && r - b >= 30;
   const isGrey = (r, g, b) => Math.max(r, g, b) - Math.min(r, g, b) < 18 && r >= 25;
+  const isDark = (r, g, b) => Math.max(r, g, b) < 60;
 
   function buttonStates(frame, area) {
     return layout(frame, area).map(({ button }) => {
@@ -69,10 +79,11 @@
     });
   }
 
-  // Cheap per-frame check: the screen is open when every slot has a button and at least one still offers a reroll.
+  // Cheap per-frame check: the screen is open when every slot has a reroll button (available or used) under a card
+  // whose name sits on the dark card background (over 80% dark on every capture so far).
   function isAugmentScreen(frame, area) {
-    const states = buttonStates(frame, area);
-    return states.every((state) => state !== 'none') && states.includes('ready');
+    const cards = layout(frame, area);
+    return buttonStates(frame, area).every((state) => state !== 'none') && cards.every(({ name }) => pixelShare(frame, name, isDark) > 0.6);
   }
 
   function luminance(frame, x, y) {
@@ -158,5 +169,5 @@
     return position >= 0 ? { rank: position + 1, total: champion.order.length } : null;
   }
 
-  return { gameArea, layout, buttonStates, isAugmentScreen, nameImage, matchName, createReader, rankFor };
+  return { gameArea, windowArea, layout, buttonStates, isAugmentScreen, nameImage, matchName, createReader, rankFor };
 });

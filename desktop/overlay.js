@@ -1,5 +1,5 @@
 // Overlay renderer: captures the screen while a game runs, watches for the augment screen and draws a rank badge per card.
-const { gameArea, layout, buttonStates, isAugmentScreen, nameImage } = window.AramRecognition;
+const { gameArea, windowArea, layout, buttonStates, isAugmentScreen, nameImage } = window.AramRecognition;
 
 const CHECK_MS = 500;
 // The screen check only needs coarse colours, so it runs on a small copy of the frame.
@@ -21,6 +21,10 @@ let busy = false;
 // While the augment screen is open: { area, states, results: [{ name, rank, total } | null] x3, readUntil }.
 // area is where the game sits in the full-resolution capture.
 let current = null;
+// League's window in screen points while a game runs ({ x, y, width, height, layer }), or null if unknown.
+let leagueWindow = null;
+
+window.overlay.onLeagueWindow((bounds) => { leagueWindow = bounds; });
 
 window.overlay.onChampion(async (champion) => {
   if (champion && !stream) await startCapture();
@@ -62,7 +66,9 @@ async function tick() {
   busy = true;
   try {
     const frame = grab(small, CHECK_HEIGHT);
-    const smallArea = gameArea(frame);
+    // Windowed mode (an ordinary layer-0 window): the game is that window minus its title bar. Otherwise it fills the screen.
+    const windowed = leagueWindow && leagueWindow.layer === 0;
+    const smallArea = windowed ? windowArea(leagueWindow, frame.width / screen.width) : gameArea(frame);
     if (!isAugmentScreen(frame, smallArea)) {
       if (current) { current = null; render(); }
       return;
@@ -70,7 +76,9 @@ async function tick() {
     const now = performance.now();
     const states = buttonStates(frame, smallArea);
     const scale = video.videoHeight / CHECK_HEIGHT;
-    const area = { left: 0, top: Math.round(smallArea.top * scale), width: video.videoWidth, height: Math.round(smallArea.height * scale) };
+    const area = windowed
+      ? windowArea(leagueWindow, video.videoWidth / screen.width)
+      : { left: 0, top: Math.round(smallArea.top * scale), width: video.videoWidth, height: Math.round(smallArea.height * scale) };
     if (!current) current = { area, states, results: [null, null, null], readUntil: now + SETTLE_MS };
     if (states.some((state, slot) => state !== current.states[slot])) {
       // A reroll: forget that card's old name until the new one reads.

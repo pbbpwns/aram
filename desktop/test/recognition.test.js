@@ -7,10 +7,15 @@ const recognition = require('../recognition');
 const overlay = require('../../data/overlay.json');
 
 // Hand-labelled screenshots; add new ones (e.g. friends' F12 shots) here.
+// window: League's window bounds in points (as the overlay looks them up) on a screen screenWidth points wide.
 const fixtures = [
   { file: 'start-lv3-1280x720.jpg', buttons: ['ready', 'used', 'ready'], names: ['Bolstered', 'Ultimate Unstoppable', 'First-Aid Kit'] },
   { file: 'lv21-2000x1295.jpg', buttons: ['ready', 'ready', 'ready'], names: ['Homeguard', 'ADAPt', 'Ultimate Unstoppable'] },
   { file: 'illaoi-gold-lv6-2000x1295.jpg', buttons: ['ready', 'ready', 'ready'], names: ['Still Here', 'Shrink Ray', 'Arcane Axiom'] },
+  {
+    file: 'windowed-all-used-3840x2486.jpg', buttons: ['used', 'used', 'used'], names: ['Totentanz', "Urf's Champion", 'Jeweled Gauntlet'],
+    window: { x: 0, y: 38, width: 1920, height: 1125 }, screenWidth: 1920,
+  },
 ];
 
 function load(file) {
@@ -42,11 +47,11 @@ function belowNotch(frame, band) {
   return { width: frame.width, height: frame.height + band, data };
 }
 
-// The same frame with the button row painted map-blue, i.e. normal gameplay.
-function withoutButtons(frame) {
+// The same frame with a band of the game area (fractions of its height) painted map-blue, i.e. normal gameplay there.
+function paintedBand(frame, area, from, to) {
   const copy = { ...frame, data: new Uint8ClampedArray(frame.data) };
-  for (let y = Math.round(frame.height * 0.68); y < frame.height * 0.73; y += 1) {
-    for (let x = 0; x < frame.width; x += 1) copy.data.set([40, 45, 110], (y * frame.width + x) * 4);
+  for (let y = Math.round(area.top + area.height * from); y < area.top + area.height * to; y += 1) {
+    for (let x = area.left; x < area.left + area.width; x += 1) copy.data.set([40, 45, 110], (y * frame.width + x) * 4);
   }
   return copy;
 }
@@ -61,23 +66,27 @@ async function main() {
   try {
     for (const fixture of fixtures) {
       const frame = load(fixture.file);
-      assert.deepStrictEqual(recognition.buttonStates(frame), fixture.buttons, `${fixture.file}: button states`);
-      assert.ok(recognition.isAugmentScreen(frame), `${fixture.file}: should detect the augment screen`);
-      assert.ok(!recognition.isAugmentScreen(withoutButtons(frame)), `${fixture.file}: should not detect without buttons`);
-      assert.deepStrictEqual(recognition.buttonStates(resized(frame, 540)), fixture.buttons, `${fixture.file}: button states at 540p`);
-      const notched = belowNotch(frame, Math.round(frame.height * 0.03));
-      const area = recognition.gameArea(notched);
-      assert.deepStrictEqual(area, { left: 0, top: notched.height - frame.height, width: frame.width, height: frame.height }, `${fixture.file}: game area below notch`);
-      assert.deepStrictEqual(recognition.gameArea(frame), { left: 0, top: 0, width: frame.width, height: frame.height }, `${fixture.file}: game area without notch`);
-      const notchedReads = await reader.readCards(notched, overlay.augments, [0, 1, 2], area);
-      assert.deepStrictEqual(notchedReads.map((result) => result.name), fixture.names, `${fixture.file}: names below notch`);
+      const area = fixture.window ? recognition.windowArea(fixture.window, frame.width / fixture.screenWidth) : recognition.gameArea(frame);
+      assert.deepStrictEqual(recognition.buttonStates(frame, area), fixture.buttons, `${fixture.file}: button states`);
+      assert.ok(recognition.isAugmentScreen(frame, area), `${fixture.file}: should detect the augment screen`);
+      assert.ok(!recognition.isAugmentScreen(paintedBand(frame, area, 0.68, 0.73), area), `${fixture.file}: should not detect without buttons`);
+      assert.ok(!recognition.isAugmentScreen(paintedBand(frame, area, 0.39, 0.44), area), `${fixture.file}: should not detect without cards`);
+      if (!fixture.window) {
+        assert.deepStrictEqual(area, { left: 0, top: 0, width: frame.width, height: frame.height }, `${fixture.file}: game area without notch`);
+        assert.deepStrictEqual(recognition.buttonStates(resized(frame, 540)), fixture.buttons, `${fixture.file}: button states at 540p`);
+        const notched = belowNotch(frame, Math.round(frame.height * 0.03));
+        const notchedArea = recognition.gameArea(notched);
+        assert.deepStrictEqual(notchedArea, { left: 0, top: notched.height - frame.height, width: frame.width, height: frame.height }, `${fixture.file}: game area below notch`);
+        const notchedReads = await reader.readCards(notched, overlay.augments, [0, 1, 2], notchedArea);
+        assert.deepStrictEqual(notchedReads.map((result) => result.name), fixture.names, `${fixture.file}: names below notch`);
+      }
 
       let started = performance.now();
-      for (let i = 0; i < 100; i += 1) recognition.isAugmentScreen(frame);
+      for (let i = 0; i < 100; i += 1) recognition.isAugmentScreen(frame, area);
       const checkMs = (performance.now() - started) / 100;
 
       started = performance.now();
-      const results = await reader.readCards(frame, overlay.augments);
+      const results = await reader.readCards(frame, overlay.augments, [0, 1, 2], area);
       const ocrMs = performance.now() - started;
       for (const result of results) {
         const expected = fixture.names[result.slot];
