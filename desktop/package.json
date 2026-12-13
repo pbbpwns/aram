@@ -6,14 +6,17 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/recognition.test.js"
+    "test": "node test/recognition.test.js",
+    "package": "electron-packager . \"ARAM Overlay\" --platform=darwin --arch=universal --app-bundle-id=io.github.pbbpwns.aram-overlay --no-asar --ignore=^/test --ignore=^/dist --ignore=^/\\.cache --ignore=^/README --out=dist --overwrite && cd dist/\"ARAM Overlay-darwin-universal\" && codesign --force --deep --sign - \"ARAM Overlay.app\" && ditto -c -k --keepParent \"ARAM Overlay.app\" ../ARAM-Overlay-mac.zip"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
     "tesseract.js": "^5.1.1"
   },
   "devDependencies": {
+    "@electron/packager": "18.4.4",
     "electron": "40.10.2",
     "jpeg-js": "^0.4.4"
-  }
+  },
+  "productName": "ARAM Overlay"
 }
