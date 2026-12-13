@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d2a33"/>
+      <stop offset="1" stop-color="#0b1116"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f6dc8c"/>
+      <stop offset="0.5" stop-color="#e7bf55"/>
+      <stop offset="1" stop-color="#a87a1e"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.45" r="0.5">
+      <stop offset="0" stop-color="#e7bf55" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#e7bf55" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- macOS icon grid: 824px tile with 100px margin -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#glow)"/>
+  <!-- augment card -->
+  <rect x="322" y="236" width="380" height="552" rx="40" fill="#0a1519" stroke="url(#gold)" stroke-width="24"/>
+  <rect x="356" y="270" width="312" height="484" rx="22" fill="none" stroke="#e7bf55" stroke-opacity="0.35" stroke-width="6"/>
+  <path d="M512 318 L548 362 L512 406 L476 362 Z" fill="url(#gold)"/>
+  <text x="512" y="640" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="800" font-size="230" fill="url(#gold)" letter-spacing="-8">#1</text>
+</svg>

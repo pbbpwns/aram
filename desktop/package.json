@@ -1,13 +1,13 @@
 {
   "name": "aram-overlay",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "In-game augment rank overlay for ARAM: Mayhem",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "test": "node test/recognition.test.js",
-    "package": "electron-packager . \"ARAM Overlay\" --platform=darwin --arch=universal --app-bundle-id=io.github.pbbpwns.aram-overlay --no-asar --ignore=^/test --ignore=^/dist --ignore=^/\\.cache --ignore=^/README --out=dist --overwrite && cd dist/\"ARAM Overlay-darwin-universal\" && codesign --force --deep --sign - \"ARAM Overlay.app\" && ditto -c -k --keepParent \"ARAM Overlay.app\" ../ARAM-Overlay-mac.zip"
+    "package": "electron-packager . \"ARAM Overlay\" --platform=darwin --arch=universal --app-bundle-id=io.github.pbbpwns.aram-overlay --icon=build/icon.icns --no-asar --ignore=^/test --ignore=^/dist --ignore=^/\\.cache --ignore=^/README --ignore=^/build --out=dist --overwrite && cd dist/\"ARAM Overlay-darwin-universal\" && codesign --force --deep --sign - \"ARAM Overlay.app\" && ditto -c -k --keepParent \"ARAM Overlay.app\" ../ARAM-Overlay-mac.zip"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
