@@ -34,19 +34,25 @@ let leagueWindow = null;
 window.overlay.onLeagueWindow((bounds) => { leagueWindow = bounds; });
 
 let champion = null;
-let capturePaused = false;
+let captureAllowed = false;
 // While watching: { since, lastSeen } (performance.now() times); null when not capturing.
 let watching = null;
 window.overlay.onChampion((next) => { champion = next; if (!champion) watching = null; updateCapture(); });
-window.overlay.onTests((tests) => { capturePaused = tests.capturePaused; updateCapture(); });
+// Overlay turned off mid-watch: stop watching too, so turning it back on waits for the next augment level or death.
+window.overlay.onCaptureAllowed((allowed) => {
+  captureAllowed = allowed;
+  if (!allowed && watching) { watching = null; window.overlay.watching(false); }
+  updateCapture();
+});
 window.overlay.onWatch((reason) => {
   console.log(`[watch] start (${reason})`);
+  if (!watching) window.overlay.watching(true);
   watching = { since: performance.now(), lastSeen: 0 };
   updateCapture();
 });
 
 async function updateCapture() {
-  const wanted = Boolean(champion) && Boolean(watching) && !capturePaused;
+  const wanted = Boolean(champion) && Boolean(watching) && captureAllowed;
   if (wanted && !stream) await startCapture();
   if (!wanted && stream) stopCapture();
 }
@@ -75,7 +81,7 @@ async function startCapture() {
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 2, height: { max: CAPTURE_HEIGHT } }, audio: false });
   } catch (error) {
-    window.overlay.status(`Screen capture failed: allow Screen Recording in System Settings (${error.message})`);
+    window.overlay.captureError(`Allow Screen Recording for ARAM Overlay in System Settings, then reopen the app (${error.message})`);
     return;
   }
   const track = stream.getVideoTracks()[0];
@@ -134,6 +140,7 @@ async function tick() {
       if (now - Math.max(watching.lastSeen, watching.since + GRACE_MS) > STOP_MS) {
         console.log('[watch] stop (no augment waiting)');
         watching = null;
+        window.overlay.watching(false);
         updateCapture();
       }
       return;

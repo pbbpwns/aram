@@ -1,0 +1,84 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>ARAM Overlay</title>
+  <style>
+    :root { color-scheme: dark; --bg: #141618; --panel: #1c1f21; --line: #2e3235; --text: #ece9e1; --muted: #9a998f; --gold: #e7bf55; --green: #7fc48c; --amber: #d7a24a; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, 'Segoe UI', sans-serif; user-select: none; -webkit-user-select: none; }
+    header { display: flex; align-items: center; gap: 12px; padding: 20px 20px 16px; }
+    header img { width: 44px; height: 44px; }
+    header h1 { margin: 0; font-size: 16px; font-weight: 700; }
+    header p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+    main { flex: 1; padding: 0 20px; }
+    .status { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+    .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+    .dot.live { background: var(--green); box-shadow: 0 0 0 3px rgba(127, 196, 140, 0.18); }
+    .dot.watching { background: var(--gold); box-shadow: 0 0 0 3px rgba(231, 191, 85, 0.2); }
+    .dot.off { background: var(--amber); }
+    .status strong { display: block; font-weight: 600; }
+    .status span { color: var(--muted); font-size: 12px; }
+    .hint { margin: 10px 2px 18px; color: var(--muted); font-size: 12px; }
+    .settings { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+    label.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; cursor: pointer; }
+    label.row + label.row { border-top: 1px solid var(--line); }
+    label.row small { display: block; color: var(--muted); font-size: 11.5px; }
+    label.row[hidden] { display: none; }
+    .switch { position: relative; flex: none; width: 34px; height: 20px; }
+    .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+    .switch i { position: absolute; inset: 0; border-radius: 10px; background: #3a3e41; transition: background 0.15s; pointer-events: none; }
+    .switch i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #f4f1e8; transition: transform 0.15s; }
+    .switch input:checked + i { background: var(--gold); }
+    .switch input:checked + i::after { transform: translateX(14px); }
+    .switch input:focus-visible + i { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .update { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 10px 14px; border: 1px solid rgba(231, 191, 85, 0.45); border-radius: 10px; color: var(--gold); }
+    .update[hidden] { display: none; }
+    footer { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 18px; color: var(--muted); font-size: 12px; }
+    button { border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); padding: 5px 11px; font: inherit; cursor: pointer; }
+    button:hover, button:focus-visible { border-color: var(--gold); outline: none; }
+    button.link { border: 0; padding: 0; color: var(--gold); }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="build/icon.png" alt="">
+    <div>
+      <h1>ARAM Overlay</h1>
+      <p id="version">Augment ranks on the augment cards</p>
+    </div>
+  </header>
+  <main>
+    <div class="status">
+      <span id="dot" class="dot"></span>
+      <div><strong id="status">Starting…</strong><span id="detail"></span></div>
+    </div>
+    <p class="hint">Keep the app running while you play; closing this window doesn't quit it. Use League's Borderless or Windowed mode.</p>
+    <div class="settings">
+      <label class="row">
+        <span>Enable overlay<small>Show rank badges on the augment cards</small></span>
+        <span class="switch"><input type="checkbox" id="overlayEnabled"><i></i></span>
+      </label>
+      <label class="row">
+        <span>Show this window at launch</span>
+        <span class="switch"><input type="checkbox" id="showWindowAtLaunch"><i></i></span>
+      </label>
+      <label class="row" id="loginRow" hidden>
+        <span>Launch at login</span>
+        <span class="switch"><input type="checkbox" id="openAtLogin"><i></i></span>
+      </label>
+    </div>
+    <div class="update" id="update" hidden>
+      <span id="updateText">Update available</span>
+      <button id="download">Download</button>
+    </div>
+  </main>
+  <footer>
+    <button class="link" id="site">Open the website</button>
+    <button id="quit">Quit</button>
+  </footer>
+  <script src="settings.js"></script>
+</body>
+</html>

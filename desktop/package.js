@@ -20,7 +20,9 @@ async function main() {
     // tesseract.js starts its OCR worker from files on disk, which it cannot do inside an asar archive.
     asar: false,
     ignore: [
-      /^\/(test|dist|build|\.cache|README\.md|package\.js)($|\/)/,
+      /^\/(test|dist|\.cache|README\.md|package\.js)($|\/)/,
+      // build/ holds icon sources; the app window only shows icon.png.
+      /^\/build\/(?!icon\.png$)/,
       // koffi (Windows window lookup) ships binaries for every OS; keep only the one this build runs on.
       mac ? /^\/node_modules\/koffi($|\/)/ : /^\/node_modules\/koffi\/build\/koffi\/(?!win32_x64)/,
     ],

@@ -4,10 +4,14 @@ Shows each augment's pick-rate rank for your champion (`#3 of 42`) on top of the
 
 ```bash
 npm install
-npm start      # runs in the menu bar ("ARAM"); quit from there
+npm start      # opens the ARAM Overlay window; keeps running in the menu bar and Dock when the window is closed
 npm test       # recognition test on the screenshots in test/fixtures
 ```
 
+- The window shows what the overlay is doing and has the settings (enable overlay, show window at launch, launch at
+  login); the menu-bar icon has the same status, the overlay toggle and a Diagnostics submenu for measurements.
+- The screen is only captured while an augment can be on screen: from game start, an augment level (3, 7, 11, 15, 21)
+  or a death until neither the augment screen nor the card button is showing.
 - macOS asks for **Screen Recording** permission on first use; allow it, then restart the app.
 - League must be in Borderless or Windowed mode on the main display (not true Full Screen).
 - Augment data is fetched once at launch from GitHub Pages and saved for offline use; OCR runs locally with the bundled English model.

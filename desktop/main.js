@@ -1,5 +1,5 @@
 // ARAM: Mayhem augment overlay. Main process: game polling, augment data, OCR, tray and the click-through overlay window.
-const { app, BrowserWindow, desktopCapturer, ipcMain, Menu, nativeImage, screen, session, Tray } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, Menu, nativeImage, screen, session, shell, Tray } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const https = require('https');
@@ -8,7 +8,9 @@ const zlib = require('zlib');
 const Tesseract = require('tesseract.js');
 const recognition = require('./recognition');
 
-const DATA_URL = 'https://pbbpwns.github.io/aram/data/overlay.json';
+const SITE_URL = 'https://pbbpwns.github.io/aram/';
+const DATA_URL = `${SITE_URL}data/overlay.json`;
+const DOWNLOAD_URL = 'https://github.com/pbbpwns/aram/releases/latest';
 // League's Live Client Data API; only answers while a game is running, with a self-signed certificate.
 const LIVE_URL = 'https://127.0.0.1:2999/liveclientdata/allgamedata';
 const LIVE_POLL_MS = 2000;
@@ -19,34 +21,132 @@ const DEMO_CHAMPION = process.env.ARAM_CHAMPION || 'jinx';
 let overlayData = null;
 let reader = null;
 let overlayWindow = null;
+let settingsWindow = null;
 let tray = null;
 let champion = null;
-let statusText = '';
+// What the app is doing, shown in the window and the menu-bar menu: 'loading' | 'no-data' | 'ready'.
+let phase = 'loading';
+let watching = false;
+let captureError = null;
+let quitting = false;
+
+const SETTINGS_DEFAULTS = { overlayEnabled: true, showWindowAtLaunch: true };
+const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
+let settings = { ...SETTINGS_DEFAULTS };
+try { settings = { ...SETTINGS_DEFAULTS, ...JSON.parse(fs.readFileSync(settingsPath(), 'utf8')) }; } catch { /* first run */ }
 // Test switches in the tray menu, for measuring what the overlay costs in frames (see README: Measuring FPS cost).
 const tests = { capturePaused: false, overlayHidden: false };
 const PROFILE = Boolean(process.env.ARAM_PROFILE);
 // ARAM_TESTS=capturePaused,overlayHidden starts with those switches on (scripted measurements).
 for (const name of (process.env.ARAM_TESTS || '').split(',')) if (name in tests) tests[name] = true;
 
-function setStatus(text) {
-  if (text !== statusText) console.log(text);
-  statusText = text;
+function newerVersion(latest, current) {
+  const parts = (version) => String(version).split('.').map(Number);
+  const [a, b] = [parts(latest), parts(current)];
+  for (let i = 0; i < 3; i += 1) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  return false;
+}
+
+function uiState() {
+  const name = champion && overlayData.champions[champion].name;
+  let view;
+  if (phase === 'loading') view = { status: 'Loading augment data…', tone: '' };
+  else if (phase === 'no-data') view = { status: 'No augment data', detail: 'Connect to the internet and restart the app', tone: 'off' };
+  else if (!settings.overlayEnabled) view = { status: 'Overlay off', detail: 'Turn on Enable overlay to show badges', tone: 'off' };
+  else if (captureError) view = { status: 'Screen capture blocked', detail: captureError, tone: 'off' };
+  else if (champion && watching) view = { status: 'Watching for augments', detail: `Playing ${name}`, tone: 'watching' };
+  else if (champion) view = { status: `In game: ${name}`, detail: 'Badges appear when the augment screen opens', tone: 'live' };
+  else view = { status: 'Waiting for a game', detail: 'Start an ARAM: Mayhem game', tone: '' };
+  const latest = overlayData && overlayData.latestAppVersion;
+  return {
+    ...view,
+    version: app.getVersion(),
+    dataUpdated: overlayData && overlayData.generatedAt,
+    updateVersion: latest && newerVersion(latest, app.getVersion()) ? latest : null,
+    overlayEnabled: settings.overlayEnabled,
+    showWindowAtLaunch: settings.showWindowAtLaunch,
+    // Login items only make sense for the installed app, not a development run.
+    openAtLogin: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
+  };
+}
+
+let lastStatus = '';
+function refreshUi() {
+  const state = uiState();
+  if (state.status !== lastStatus) console.log(state.status);
+  lastStatus = state.status;
+  tray.setToolTip(`ARAM Overlay: ${state.status}`);
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: text, enabled: false },
+    { label: state.status, enabled: false },
     { type: 'separator' },
-    { label: 'Pause screen capture (test)', type: 'checkbox', checked: tests.capturePaused, click: (item) => setTest('capturePaused', item.checked) },
-    { label: 'Hide overlay window (test)', type: 'checkbox', checked: tests.overlayHidden, click: (item) => setTest('overlayHidden', item.checked) },
+    { label: 'Overlay enabled', type: 'checkbox', checked: settings.overlayEnabled, click: (item) => setSetting('overlayEnabled', item.checked) },
+    { label: 'Open ARAM Overlay…', click: showSettings },
+    {
+      label: 'Diagnostics',
+      submenu: [
+        { label: 'Pause screen capture', type: 'checkbox', checked: tests.capturePaused, click: (item) => setTest('capturePaused', item.checked) },
+        { label: 'Hide overlay window', type: 'checkbox', checked: tests.overlayHidden, click: (item) => setTest('overlayHidden', item.checked) },
+      ],
+    },
     { type: 'separator' },
-    { label: 'Quit', role: 'quit' },
+    { label: 'Quit ARAM Overlay', role: 'quit' },
   ]));
+  if (settingsWindow) settingsWindow.webContents.send('settings:state', state);
+}
+
+// The overlay captures only when enabled (and not paused for a test); its window shows only when enabled.
+function applyOverlay() {
+  if (!overlayWindow) return;
+  const visible = settings.overlayEnabled && !tests.overlayHidden;
+  if (visible && !overlayWindow.isVisible()) overlayWindow.showInactive();
+  if (!visible && overlayWindow.isVisible()) overlayWindow.hide();
+  overlayWindow.webContents.send('capture-allowed', settings.overlayEnabled && !tests.capturePaused);
+}
+
+function setSetting(key, value) {
+  if (key === 'openAtLogin') {
+    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: value });
+  } else if (key in SETTINGS_DEFAULTS) {
+    settings[key] = value;
+    fs.writeFileSync(settingsPath(), `${JSON.stringify(settings, null, 2)}\n`);
+  }
+  applyOverlay();
+  refreshUi();
 }
 
 function setTest(name, on) {
   tests[name] = on;
   console.log(`[test] ${new Date().toISOString().slice(11, 19)} ${name} = ${on}`);
-  if (name === 'overlayHidden') { if (on) overlayWindow.hide(); else overlayWindow.showInactive(); }
-  overlayWindow.webContents.send('tests', tests);
-  setStatus(statusText);
+  applyOverlay();
+  refreshUi();
+}
+
+function showSettings() {
+  if (settingsWindow) {
+    settingsWindow.show();
+    settingsWindow.focus();
+    return;
+  }
+  settingsWindow = new BrowserWindow({
+    width: 380,
+    height: 500,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    title: 'ARAM Overlay',
+    backgroundColor: '#141618',
+    show: false,
+    webPreferences: { preload: path.join(__dirname, 'settings-preload.js') },
+  });
+  settingsWindow.setMenuBarVisibility(false);
+  settingsWindow.once('ready-to-show', () => settingsWindow.show());
+  // Closing the window keeps the app (and the overlay) running; Quit is in the window, the menu bar and the Dock.
+  settingsWindow.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    settingsWindow.hide();
+  });
+  settingsWindow.loadFile(path.join(__dirname, 'settings.html'));
 }
 
 // ARAM_PROFILE=1: every 10 s, CPU per Electron process (the overlay page logs its own capture timings alongside).
@@ -162,8 +262,9 @@ function championSlug(player) {
 function setChampion(next) {
   if (next === champion) return;
   champion = next;
+  if (!champion) { watching = false; captureError = null; }
   overlayWindow.webContents.send('champion', champion);
-  setStatus(champion ? `In game: ${overlayData.champions[champion].name}` : 'Waiting for a game');
+  refreshUi();
 }
 
 // Screen capture costs the game frames, so the overlay only captures while an augment can be on screen.
@@ -216,7 +317,8 @@ function createOverlay(display) {
   window.setIgnoreMouseEvents(true);
   // League's borderless game window is itself at the screen-saver level (1000); one above keeps the badges on top of it.
   window.setAlwaysOnTop(true, 'screen-saver', 1);
-  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // skipTransformProcessType keeps the app in the Dock (Electron otherwise turns it into a background-only app here).
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   window.webContents.on('console-message', (event) => console.log(`[overlay] ${event.message}`));
   window.loadFile(path.join(__dirname, 'overlay.html'));
   return window;
@@ -228,22 +330,33 @@ function showDemo(display) {
   window.loadURL(`data:text/html,${encodeURIComponent(`<body style="margin:0;background:#000"><img src="${image}" style="width:100vw;height:100vh;object-fit:contain">`)}`);
 }
 
+// One copy at a time: launching it again just brings the window forward.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => { if (app.isReady()) showSettings(); });
+app.on('activate', () => { if (app.isReady()) showSettings(); });
+app.on('before-quit', () => { quitting = true; });
+
 app.whenReady().then(async () => {
-  if (process.platform === 'darwin') app.dock.hide();
   if (process.platform === 'darwin') {
-    tray = new Tray(nativeImage.createEmpty());
-    tray.setTitle('ARAM');
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+    // trayTemplate.png (+ @2x): macOS tints template images to match the menu bar.
+    tray = new Tray(path.join(__dirname, 'trayTemplate.png'));
   } else {
-    // Windows trays have no text; left-click opens the same menu as right-click.
+    // Left-click opens the same menu as right-click.
     tray = new Tray(path.join(__dirname, 'tray.png'));
-    tray.setToolTip('ARAM Overlay');
     tray.on('click', () => tray.popUpContextMenu());
   }
-  setStatus('Loading augment data…');
+  ipcMain.handle('settings:state', () => uiState());
+  ipcMain.on('settings:set', (event, key, value) => setSetting(key, value));
+  ipcMain.on('settings:open', (event, target) => shell.openExternal(target === 'download' ? DOWNLOAD_URL : SITE_URL));
+  ipcMain.on('settings:quit', () => app.quit());
+  refreshUi();
+  if (settings.showWindowAtLaunch) showSettings();
   try {
     overlayData = await loadOverlayData();
   } catch {
-    setStatus('No augment data: connect to the internet and restart');
+    phase = 'no-data';
+    refreshUi();
     return;
   }
 
@@ -265,7 +378,8 @@ app.whenReady().then(async () => {
     console.log(`Read "${text}" -> ${name || '?'}`);
     return { name, ...(champion && name ? recognition.rankFor(overlayData, champion, name) : null) };
   })));
-  ipcMain.on('status', (event, text) => setStatus(text));
+  ipcMain.on('capture-error', (event, message) => { captureError = message; refreshUi(); });
+  ipcMain.on('watching', (event, on) => { watching = on; refreshUi(); });
 
   if (DEMO_IMAGE) showDemo(display);
   overlayWindow = createOverlay(display);
@@ -274,8 +388,9 @@ app.whenReady().then(async () => {
       overlayWindow.webContents.send('profile', true);
       setInterval(logProcessUsage, 10000);
     }
-    setStatus('Waiting for a game');
-    for (const name of Object.keys(tests)) if (tests[name]) setTest(name, true);
+    phase = 'ready';
+    applyOverlay();
+    refreshUi();
     pollGame();
   });
 });

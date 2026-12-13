@@ -4,8 +4,9 @@ contextBridge.exposeInMainWorld('overlay', {
   onChampion: (callback) => ipcRenderer.on('champion', (event, champion) => callback(champion)),
   onLeagueWindow: (callback) => ipcRenderer.on('league-window', (event, bounds) => callback(bounds)),
   onWatch: (callback) => ipcRenderer.on('watch', (event, reason) => callback(reason)),
-  onTests: (callback) => ipcRenderer.on('tests', (event, tests) => callback(tests)),
+  onCaptureAllowed: (callback) => ipcRenderer.on('capture-allowed', (event, allowed) => callback(allowed)),
   onProfile: (callback) => ipcRenderer.on('profile', () => callback()),
   readNames: (images) => ipcRenderer.invoke('read-names', images),
-  status: (text) => ipcRenderer.send('status', text),
+  captureError: (message) => ipcRenderer.send('capture-error', message),
+  watching: (on) => ipcRenderer.send('watching', on),
 });
