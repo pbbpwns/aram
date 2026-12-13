@@ -88,7 +88,8 @@ function createOverlay(display) {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
   });
   window.setIgnoreMouseEvents(true);
-  window.setAlwaysOnTop(true, 'screen-saver');
+  // League's borderless game window is itself at the screen-saver level (1000); one above keeps the badges on top of it.
+  window.setAlwaysOnTop(true, 'screen-saver', 1);
   window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   window.webContents.on('console-message', (event) => console.log(`[overlay] ${event.message}`));
   window.loadFile(path.join(__dirname, 'overlay.html'));
