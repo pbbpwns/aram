@@ -83,7 +83,8 @@ function slugFor(name) { return aliases[name] || name.toLowerCase().replace(/&/g
 function parseJsonFile(file) {
   try {
     const contents = fs.readFileSync(file, 'utf8');
-    const json = contents.slice(contents.lastIndexOf('=') + 1).replace(/;\s*$/, '');
+    // The first "= {" is the data assignment; the JSON itself can contain "=" (e.g. in descriptions), so lastIndexOf breaks.
+    const json = contents.slice(contents.indexOf('= {') + 1).replace(/;\s*$/, '');
     return JSON.parse(json);
   } catch {
     return null;
@@ -100,6 +101,19 @@ function previousSnapshot() {
     if (record) champions[entry.slug] = record;
   }
   return { generatedAt: catalogData?.generatedAt, catalog: catalogData?.catalog || [], champions };
+}
+
+function desktopVersion() {
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'package.json'), 'utf8')).version || null; } catch { return null; }
+}
+
+// Compact index for the desktop overlay: every augment name once, and each champion's augments as indexes ordered by pick rate.
+function overlayIndex(champions, catalog) {
+  const augments = [...new Set(catalog.flatMap(({ slug }) => champions[slug].augments.map((augment) => augment.name)))].sort((a, b) => a.localeCompare(b));
+  const indexOf = new Map(augments.map((name, index) => [name, index]));
+  const byPickRate = (a, b) => (b.popular ?? 0) - (a.popular ?? 0) || a.name.localeCompare(b.name);
+  const overlayChampions = Object.fromEntries(catalog.map(({ slug, name }) => [slug, { name, order: [...champions[slug].augments].sort(byPickRate).map((augment) => indexOf.get(augment.name)) }]));
+  return { generatedAt: new Date().toISOString(), latestAppVersion: desktopVersion(), augments, champions: overlayChampions };
 }
 
 async function championCatalog() {
@@ -141,6 +155,7 @@ async function main() {
     fs.writeFileSync(path.join(championDirectory, `${slug}.js`), `window.ARAM_CHAMPIONS = window.ARAM_CHAMPIONS || {}; window.ARAM_CHAMPIONS[${JSON.stringify(slug)}] = ${JSON.stringify(record)};\n`);
   }
   fs.writeFileSync(path.join(dataDirectory, 'catalog.js'), `window.ARAM_CATALOG = ${JSON.stringify({ generatedAt: new Date().toISOString(), catalog: outputCatalog })};\n`);
+  fs.writeFileSync(path.join(dataDirectory, 'overlay.json'), `${JSON.stringify(overlayIndex(champions, outputCatalog))}\n`);
   const legacyFile = path.join(dataDirectory, 'live.js');
   if (fs.existsSync(legacyFile)) fs.unlinkSync(legacyFile);
   console.log(`Updated ${records.length}/${catalog.length} champions.`);

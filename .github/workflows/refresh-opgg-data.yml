@@ -24,7 +24,7 @@ jobs:
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/catalog.js data/champions
+          git add data/catalog.js data/champions data/overlay.json
           git diff --cached --quiet || git commit -m "Refresh OP.GG ARAM Mayhem data"
           git pull --rebase origin main
           git push
