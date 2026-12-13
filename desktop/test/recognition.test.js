@@ -90,6 +90,14 @@ async function main() {
     await reader.terminate();
   }
   assert.ok(recognition.rankFor(overlay, 'jinx', 'Scopier Weapons').rank === 1, 'rank lookup');
+  // Ranks must match the website's list for every champion (app.js: pick rate, ties in OP.GG's order).
+  for (const [slug, champion] of Object.entries(overlay.champions)) {
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'data', 'champions', `${slug}.js`), 'utf8');
+    const { augments } = JSON.parse(source.slice(source.indexOf('= {"name"') + 2).replace(/;\s*$/, ''));
+    const pickRate = (entry) => Number(entry.pick_rate ?? entry.popular ?? 0);
+    const website = augments.filter((entry) => typeof entry?.name === 'string').sort((a, b) => pickRate(b) - pickRate(a)).map((entry) => entry.name);
+    assert.deepStrictEqual(champion.order.map((index) => overlay.augments[index]), website, `${slug}: overlay order matches the website`);
+  }
   console.log(`\n${correct}/${cards} cards correct (${((correct / cards) * 100).toFixed(0)}%)`);
   if (correct / cards < 0.98) process.exitCode = 1;
 }

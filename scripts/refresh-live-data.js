@@ -111,7 +111,9 @@ function desktopVersion() {
 function overlayIndex(champions, catalog) {
   const augments = [...new Set(catalog.flatMap(({ slug }) => champions[slug].augments.map((augment) => augment.name)))].sort((a, b) => a.localeCompare(b));
   const indexOf = new Map(augments.map((name, index) => [name, index]));
-  const byPickRate = (a, b) => (b.popular ?? 0) - (a.popular ?? 0) || a.name.localeCompare(b.name);
+  // Same ordering as the website (app.js): pick rate, with ties left in OP.GG's order, since rates are rounded to 0.01%.
+  const pickRate = (augment) => Number(augment.pick_rate ?? augment.popular ?? 0);
+  const byPickRate = (a, b) => pickRate(b) - pickRate(a);
   const overlayChampions = Object.fromEntries(catalog.map(({ slug, name }) => [slug, { name, order: [...champions[slug].augments].sort(byPickRate).map((augment) => indexOf.get(augment.name)) }]));
   return { generatedAt: new Date().toISOString(), latestAppVersion: desktopVersion(), augments, champions: overlayChampions };
 }
