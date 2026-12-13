@@ -51,7 +51,11 @@ let captureAllowed = false;
 let watching = null;
 // Game area while the shop is open (panel shown right of it); null when closed.
 let shopArea = null;
-window.overlay.onChampion((next) => { champion = next; if (!champion) watching = null; updateCapture(); });
+window.overlay.onChampion((next) => {
+  champion = next;
+  if (!champion) { watching = null; captureFailed = false; }
+  updateCapture();
+});
 // Overlay turned off mid-watch: stop watching too, so turning it back on waits for the next augment level or death.
 window.overlay.onCaptureAllowed((allowed) => {
   captureAllowed = allowed;
@@ -72,9 +76,19 @@ window.overlay.onDead((dead) => {
   else if (watching) watching.holdUntil = performance.now() + RESPAWN_SHOP_MS;
 });
 
+// Starting a capture takes a moment; overlapping starts used to open a second stream that was never stopped.
+let starting = false;
+// Set when the capture is refused (no Screen Recording permission), so it isn't retried until the next game.
+let captureFailed = false;
 async function updateCapture() {
-  const wanted = Boolean(champion) && Boolean(watching) && captureAllowed;
-  if (wanted && !stream) await startCapture();
+  const wanted = Boolean(champion) && Boolean(watching) && captureAllowed && !captureFailed;
+  if (wanted && !stream && !starting) {
+    starting = true;
+    await startCapture();
+    starting = false;
+    updateCapture();
+    return;
+  }
   if (!wanted && stream) stopCapture();
 }
 
@@ -102,6 +116,7 @@ async function startCapture() {
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 2, height: { max: CAPTURE_HEIGHT } }, audio: false });
   } catch (error) {
+    captureFailed = true;
     window.overlay.captureError(`Allow Screen Recording for ARAM Overlay in System Settings, then reopen the app (${error.message})`);
     return;
   }

@@ -298,7 +298,9 @@ async function pollGame() {
   if (DEMO_IMAGE) {
     if (!champion) { setChampion(DEMO_CHAMPION); overlayWindow.webContents.send('watch', 'demo'); }
   } else {
-    const game = await liveGame();
+    let game = await liveGame();
+    // The API keeps answering on the Victory/Defeat screen; treat the game as over from its GameEnd event.
+    if (game && ((game.events && game.events.Events) || []).some((event) => event.EventName === 'GameEnd')) game = null;
     const player = ownPlayer(game);
     setChampion(championSlug(player));
     if (!champion) lastLevel = 0;
