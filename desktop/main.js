@@ -40,6 +40,34 @@ const PROFILE = Boolean(process.env.ARAM_PROFILE);
 // ARAM_TESTS=capturePaused,overlayHidden starts with those switches on (scripted measurements).
 for (const name of (process.env.ARAM_TESTS || '').split(',')) if (name in tests) tests[name] = true;
 
+// The window's Match section: all ten players from the Live Client Data API (local, no Riot API key needed).
+let match = null;
+function matchSummary(game) {
+  const me = ownPlayer(game);
+  return {
+    gameTime: Math.round((game.gameData && game.gameData.gameTime) || 0),
+    players: (game.allPlayers || []).map((player) => ({
+      team: player.team,
+      champion: player.championName,
+      icon: (player.rawChampionName || '').replace('game_character_displayname_', ''),
+      name: player.riotIdGameName || (player.riotId || player.summonerName || '').split('#')[0],
+      level: player.level,
+      kills: (player.scores && player.scores.kills) || 0,
+      deaths: (player.scores && player.scores.deaths) || 0,
+      assists: (player.scores && player.scores.assists) || 0,
+      dead: Boolean(player.isDead),
+      respawn: Math.ceil(player.respawnTimer || 0),
+      me: player === me,
+    })),
+  };
+}
+
+function setMatch(next) {
+  if (JSON.stringify(next) === JSON.stringify(match)) return;
+  match = next;
+  if (settingsWindow) settingsWindow.webContents.send('settings:match', match);
+}
+
 function newerVersion(latest, current) {
   const parts = (version) => String(version).split('.').map(Number);
   const [a, b] = [parts(latest), parts(current)];
@@ -67,6 +95,7 @@ function uiState() {
     showWindowAtLaunch: settings.showWindowAtLaunch,
     // Login items only make sense for the installed app, not a development run.
     openAtLogin: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
+    match,
   };
 }
 
@@ -128,8 +157,8 @@ function showSettings() {
     return;
   }
   settingsWindow = new BrowserWindow({
-    width: 380,
-    height: 500,
+    width: 780,
+    height: 640,
     resizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -303,6 +332,7 @@ async function pollGame() {
     if (game && ((game.events && game.events.Events) || []).some((event) => event.EventName === 'GameEnd')) game = null;
     const player = ownPlayer(game);
     setChampion(championSlug(player));
+    setMatch(champion ? matchSummary(game) : null);
     if (!champion) lastLevel = 0;
     const reason = champion && watchReason(game);
     if (reason) overlayWindow.webContents.send('watch', reason);

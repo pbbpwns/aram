@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://opgg-static.akamaized.net; style-src 'self' 'unsafe-inline'">
   <title>ARAM Overlay</title>
   <style>
     :root { color-scheme: dark; --bg: #141618; --panel: #1c1f21; --line: #2e3235; --text: #ece9e1; --muted: #9a998f; --gold: #e7bf55; --green: #7fc48c; --amber: #d7a24a; }
@@ -13,7 +13,22 @@
     header img { width: 44px; height: 44px; }
     header h1 { margin: 0; font-size: 16px; font-weight: 700; }
     header p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
-    main { flex: 1; padding: 0 20px; }
+    main { flex: 1; display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 0 20px; min-height: 0; }
+    .match { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 12px 14px; }
+    #players { flex: 1; min-height: 0; overflow-y: auto; }
+    .match-title { display: flex; justify-content: space-between; margin-bottom: 8px; font-weight: 600; }
+    .match-title span { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+    .match-empty { margin: auto; color: var(--muted); text-align: center; font-size: 12px; }
+    .team-name { margin: 8px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .team-name.blue { color: #6ea8e6; } .team-name.red { color: #e07a72; }
+    .player { display: grid; grid-template-columns: 26px 1fr auto 62px; align-items: center; gap: 9px; padding: 2px 6px; border-left: 2px solid transparent; border-radius: 4px; }
+    .player.me { border-left-color: var(--gold); background: rgba(231, 191, 85, 0.08); }
+    .player.dead { opacity: 0.45; }
+    .player img { width: 26px; height: 26px; border-radius: 4px; background: #2a2e31; }
+    .player strong { display: block; overflow: hidden; font-weight: 600; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+    .player small { display: block; overflow: hidden; color: var(--muted); font-size: 11.5px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+    .player .level { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    .player .kda { text-align: right; font-variant-numeric: tabular-nums; }
     .status { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
     .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
     .dot.live { background: var(--green); box-shadow: 0 0 0 3px rgba(127, 196, 140, 0.18); }
@@ -51,6 +66,7 @@
     </div>
   </header>
   <main>
+   <div>
     <div class="status">
       <span id="dot" class="dot"></span>
       <div><strong id="status">Starting…</strong><span id="detail"></span></div>
@@ -74,6 +90,11 @@
       <span id="updateText">Update available</span>
       <button id="download">Download</button>
     </div>
+   </div>
+    <section class="match" aria-label="Players in the match">
+      <div class="match-title">Match<span id="gameTime"></span></div>
+      <div id="players"><p class="match-empty">The ten players show up here once a game has started.</p></div>
+    </section>
   </main>
   <footer>
     <button class="link" id="site">Open the website</button>
