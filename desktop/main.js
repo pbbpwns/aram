@@ -40,29 +40,26 @@ const PROFILE = Boolean(process.env.ARAM_PROFILE);
 // ARAM_TESTS=capturePaused,overlayHidden starts with those switches on (scripted measurements).
 for (const name of (process.env.ARAM_TESTS || '').split(',')) if (name in tests) tests[name] = true;
 
-// The window's Match section: all ten players from the Live Client Data API (local, no Riot API key needed).
+// The window's Match section: the ten players from the Live Client Data API (local, no Riot API key needed).
+// Only the roster is kept during the game, so the window isn't updated while playing; withStats adds the final
+// K/D/A and CS for the result card at the end.
 let match = null;
-function matchSummary(game) {
+function matchSummary(game, withStats = false) {
   const me = ownPlayer(game);
-  return {
-    gameTime: Math.round((game.gameData && game.gameData.gameTime) || 0),
-    players: (game.allPlayers || []).map((player) => ({
+  const players = (game.allPlayers || []).map((player) => {
+    const scores = player.scores || {};
+    return {
       team: player.team,
       champion: player.championName,
       icon: (player.rawChampionName || '').replace('game_character_displayname_', ''),
       name: player.riotIdGameName || (player.riotId || player.summonerName || '').split('#')[0],
       tag: player.riotIdTagLine || (player.riotId || '').split('#')[1] || '',
       bot: Boolean(player.isBot),
-      level: player.level,
-      kills: (player.scores && player.scores.kills) || 0,
-      deaths: (player.scores && player.scores.deaths) || 0,
-      assists: (player.scores && player.scores.assists) || 0,
-      cs: (player.scores && player.scores.creepScore) || 0,
-      dead: Boolean(player.isDead),
-      respawn: Math.ceil(player.respawnTimer || 0),
       me: player === me,
-    })),
-  };
+      ...(withStats ? { kills: scores.kills || 0, deaths: scores.deaths || 0, assists: scores.assists || 0, cs: scores.creepScore || 0 } : {}),
+    };
+  });
+  return withStats ? { gameTime: Math.round((game.gameData && game.gameData.gameTime) || 0), players } : { players };
 }
 
 // Ranks and champion mastery come from Riot's web API, which needs a Riot API key. Each user pastes their own in the
@@ -167,7 +164,7 @@ function mvpIndex(players) {
 }
 
 function setResult(game, outcome) {
-  const { gameTime, players } = withPlayerInfo(matchSummary(game));
+  const { gameTime, players } = withPlayerInfo(matchSummary(game, true));
   result = { win: outcome === 'Win', gameTime, players, mvp: players.length ? mvpIndex(players) : -1, endedAt: new Date().toISOString() };
   console.log(`Game over: ${outcome}`);
   showSettings();

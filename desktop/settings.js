@@ -42,20 +42,18 @@ function element(tag, className, text) {
 }
 
 function playerRow(player) {
-  const row = element('div', `player${player.me ? ' me' : ''}${player.dead ? ' dead' : ''}`);
+  const row = element('div', `player${player.me ? ' me' : ''}`);
   const icon = championIcon(player);
   const who = element('div');
   const details = [player.me ? `${player.name} (you)` : player.name, player.rank, player.mastery ? `M${player.mastery}` : ''].filter(Boolean);
   who.append(element('strong', '', player.champion), element('small', '', details.join(' · ')));
-  const level = element('span', 'level', player.dead ? `${player.respawn}s` : `Lv ${player.level}`);
-  row.append(icon, who, level, element('span', 'kda', `${player.kills}/${player.deaths}/${player.assists}`));
+  row.append(icon, who);
   return row;
 }
 
 function renderMatch(match) {
   const players = $('players');
   players.replaceChildren();
-  $('gameTime').textContent = match ? clock(match.gameTime) : '';
   if (!match) {
     players.append(element('p', 'match-empty', 'The ten players show up here once a game has started.'));
     return;
