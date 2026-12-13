@@ -157,6 +157,8 @@ function logProcessUsage() {
 
 // Fetch once per launch; fall back to the copy saved by the last successful fetch.
 async function loadOverlayData() {
+  // Dev/testing: ARAM_DATA_FILE=../data/overlay.json uses a local build of the data instead of the published one.
+  if (process.env.ARAM_DATA_FILE) return JSON.parse(fs.readFileSync(process.env.ARAM_DATA_FILE, 'utf8'));
   const cachePath = path.join(app.getPath('userData'), 'overlay.json');
   try {
     const response = await fetch(DATA_URL, { signal: AbortSignal.timeout(10000) });
