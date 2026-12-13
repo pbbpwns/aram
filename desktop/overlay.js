@@ -139,7 +139,7 @@ async function tick() {
       return;
     }
     const states = buttonStates(frame, area);
-    if (!current) current = { area, states, results: [null, null, null], readUntil: now + SETTLE_MS };
+    if (!current) current = { area, states, results: [null, null, null], readUntil: now + SETTLE_MS, openedAt: now };
     if (states.some((state, slot) => state !== current.states[slot])) {
       // A reroll: forget that card's old name until the new one reads.
       current.results = current.results.map((result, slot) => (states[slot] === current.states[slot] ? result : null));
@@ -155,7 +155,13 @@ async function tick() {
     const results = await window.overlay.readNames(images);
     record('ocr', performance.now() - ocrStarted);
     // Keep a confident earlier read rather than replacing it with an unreadable mid-animation frame.
-    if (current) current.results = results.map((result, slot) => (result.name ? result : current.results[slot] || result));
+    if (current) {
+      if (current.openedAt && results.some((result) => result.name)) {
+        console.log(`[badges] shown ${Math.round(performance.now() - current.openedAt)} ms after the augment screen was spotted`);
+        current.openedAt = null;
+      }
+      current.results = results.map((result, slot) => (result.name ? result : current.results[slot] || result));
+    }
     render();
   } finally {
     videoFrame.close();
