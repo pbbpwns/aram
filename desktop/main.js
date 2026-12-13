@@ -1,5 +1,5 @@
 // ARAM: Mayhem augment overlay. Main process: game polling, augment data, OCR, tray and the click-through overlay window.
-const { app, BrowserWindow, desktopCapturer, ipcMain, Menu, nativeImage, screen, session, shell, Tray } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, Menu, nativeImage, screen, session, shell, Tray } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const https = require('https');
@@ -55,11 +55,32 @@ function matchSummary(game) {
       kills: (player.scores && player.scores.kills) || 0,
       deaths: (player.scores && player.scores.deaths) || 0,
       assists: (player.scores && player.scores.assists) || 0,
+      cs: (player.scores && player.scores.creepScore) || 0,
       dead: Boolean(player.isDead),
       respawn: Math.ceil(player.respawnTimer || 0),
       me: player === me,
     })),
   };
+}
+
+// The last finished game ({ win, gameTime, players, mvp }), shown in the window until the next game starts.
+let result = null;
+
+// MVP: best (kills + assists) / deaths, then most kills; the same simple rule for both teams.
+function mvpIndex(players) {
+  const score = (player) => (player.kills + player.assists) / Math.max(1, player.deaths);
+  return players.reduce((best, player, index) => {
+    const leader = players[best];
+    return score(player) > score(leader) || (score(player) === score(leader) && player.kills > leader.kills) ? index : best;
+  }, 0);
+}
+
+function setResult(game, outcome) {
+  const { gameTime, players } = matchSummary(game);
+  result = { win: outcome === 'Win', gameTime, players, mvp: players.length ? mvpIndex(players) : -1, endedAt: new Date().toISOString() };
+  console.log(`Game over: ${outcome}`);
+  showSettings();
+  if (settingsWindow) settingsWindow.webContents.send('settings:result', result);
 }
 
 function setMatch(next) {
@@ -96,6 +117,7 @@ function uiState() {
     // Login items only make sense for the installed app, not a development run.
     openAtLogin: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
     match,
+    result,
   };
 }
 
@@ -298,6 +320,11 @@ function panelData(slug) {
 
 function setChampion(next) {
   if (next === champion) return;
+  // A new game replaces the last result card.
+  if (next && !champion && result) {
+    result = null;
+    if (settingsWindow) settingsWindow.webContents.send('settings:result', null);
+  }
   champion = next;
   if (!champion) { watching = false; captureError = null; }
   overlayWindow.webContents.send('champion', champion);
@@ -328,8 +355,13 @@ async function pollGame() {
     if (!champion) { setChampion(DEMO_CHAMPION); overlayWindow.webContents.send('watch', 'demo'); }
   } else {
     let game = await liveGame();
-    // The API keeps answering on the Victory/Defeat screen; treat the game as over from its GameEnd event.
-    if (game && ((game.events && game.events.Events) || []).some((event) => event.EventName === 'GameEnd')) game = null;
+    // The API keeps answering on the Victory/Defeat screen; treat the game as over from its GameEnd event,
+    // keeping its final stats for the result card.
+    const gameEnd = game && ((game.events && game.events.Events) || []).find((event) => event.EventName === 'GameEnd');
+    if (gameEnd) {
+      if (champion) setResult(game, gameEnd.Result);
+      game = null;
+    }
     const player = ownPlayer(game);
     setChampion(championSlug(player));
     setMatch(champion ? matchSummary(game) : null);
@@ -394,6 +426,15 @@ app.whenReady().then(async () => {
   ipcMain.on('settings:set', (event, key, value) => setSetting(key, value));
   ipcMain.on('settings:open', (event, target) => shell.openExternal(target === 'download' ? DOWNLOAD_URL : SITE_URL));
   ipcMain.on('settings:quit', () => app.quit());
+  ipcMain.on('settings:dismiss-result', () => { result = null; });
+  // Share: screenshot just the result card (rect in page pixels) and put it on the clipboard.
+  ipcMain.handle('settings:share', async (event, rect) => {
+    const image = await settingsWindow.webContents.capturePage({
+      x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height),
+    });
+    clipboard.writeImage(image);
+    return true;
+  });
   refreshUi();
   if (settings.showWindowAtLaunch) showSettings();
   try {
