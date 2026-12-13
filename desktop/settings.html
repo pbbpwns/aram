@@ -49,6 +49,13 @@
     .switch input:checked + i { background: var(--gold); }
     .switch input:checked + i::after { transform: translateX(14px); }
     .switch input:focus-visible + i { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .riot { margin-top: 14px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+    .riot-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .riot small { display: block; color: var(--muted); font-size: 11.5px; }
+    .riot small.error { color: #e07a72; }
+    .riot select, .riot input { box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: #121416; color: var(--text); padding: 5px 8px; font: inherit; }
+    .riot form { display: flex; gap: 8px; margin-top: 8px; }
+    .riot input { flex: 1; min-width: 0; -webkit-user-select: text; user-select: text; }
     .update { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 10px 14px; border: 1px solid rgba(231, 191, 85, 0.45); border-radius: 10px; color: var(--gold); }
     .update[hidden] { display: none; }
     footer { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 18px; color: var(--muted); font-size: 12px; }
@@ -112,6 +119,16 @@
         <span>Launch at login</span>
         <span class="switch"><input type="checkbox" id="openAtLogin"><i></i></span>
       </label>
+    </div>
+    <div class="riot">
+      <div class="riot-head">
+        <span>Ranks &amp; mastery<small id="riotStatus">Needs a Riot API key</small></span>
+        <select id="platform" aria-label="Server"></select>
+      </div>
+      <form id="riotForm">
+        <input id="riotKey" type="password" placeholder="Paste a Riot API key (RGAPI-…)" autocomplete="off" spellcheck="false">
+        <button type="submit">Save</button>
+      </form>
     </div>
     <div class="update" id="update" hidden>
       <span id="updateText">Update available</span>

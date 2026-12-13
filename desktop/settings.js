@@ -14,6 +14,21 @@ function render(state) {
   $('updateText').textContent = `Version ${state.updateVersion} is available`;
   renderMatch(state.match);
   renderResult(state.result);
+  renderRiot(state);
+}
+
+const PLATFORM_NAMES = { sg2: 'SEA (SG2)', ph2: 'PH2', th2: 'TH2', tw2: 'TW2', vn2: 'VN2', kr: 'KR', jp1: 'JP', oc1: 'OCE', na1: 'NA', br1: 'BR', la1: 'LAN', la2: 'LAS', euw1: 'EUW', eun1: 'EUNE', tr1: 'TR', ru: 'RU', me1: 'ME' };
+
+function renderRiot(state) {
+  const select = $('platform');
+  if (!select.options.length) {
+    for (const platform of state.platforms) select.append(new Option(PLATFORM_NAMES[platform] || platform, platform));
+  }
+  select.value = state.platform;
+  const status = $('riotStatus');
+  status.className = state.riotKeyError ? 'error' : '';
+  status.textContent = state.riotKeyError || (state.riotKeySaved ? 'Key saved on this computer · shown in the Match list' : 'Needs a Riot API key');
+  $('riotKey').placeholder = state.riotKeySaved ? 'Paste a new key to replace it' : 'Paste a Riot API key (RGAPI-…)';
 }
 
 const CHAMPION_ICON = 'https://opgg-static.akamaized.net/meta/images/lol/latest/champion/{key}.png?image=q_auto:good,f_png,w_64,h_64';
@@ -30,7 +45,8 @@ function playerRow(player) {
   const row = element('div', `player${player.me ? ' me' : ''}${player.dead ? ' dead' : ''}`);
   const icon = championIcon(player);
   const who = element('div');
-  who.append(element('strong', '', player.champion), element('small', '', player.me ? `${player.name} (you)` : player.name));
+  const details = [player.me ? `${player.name} (you)` : player.name, player.rank, player.mastery ? `M${player.mastery}` : ''].filter(Boolean);
+  who.append(element('strong', '', player.champion), element('small', '', details.join(' · ')));
   const level = element('span', 'level', player.dead ? `${player.respawn}s` : `Lv ${player.level}`);
   row.append(icon, who, level, element('span', 'kda', `${player.kills}/${player.deaths}/${player.assists}`));
   return row;
@@ -64,7 +80,7 @@ function championIcon(player, className) {
 function finalRow(player, isMvp) {
   const row = element('div', `final${player.me ? ' me' : ''}`);
   const who = element('div');
-  who.append(element('strong', '', `${isMvp ? '★ ' : ''}${player.champion}`), element('small', '', player.name));
+  who.append(element('strong', '', `${isMvp ? '★ ' : ''}${player.champion}`), element('small', '', [player.name, player.rank].filter(Boolean).join(' · ')));
   row.append(championIcon(player), who, element('span', 'kda', kda(player)), element('span', 'cs', `${player.cs}`));
   return row;
 }
@@ -105,6 +121,13 @@ $('share').addEventListener('click', async () => {
 });
 $('closeResult').addEventListener('click', () => { window.aram.dismissResult(); renderResult(null); });
 window.aram.onResult(renderResult);
+
+$('platform').addEventListener('change', (event) => window.aram.set('platform', event.target.value));
+$('riotForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  window.aram.set('riotKey', $('riotKey').value);
+  $('riotKey').value = '';
+});
 
 for (const id of ['overlayEnabled', 'showWindowAtLaunch', 'openAtLogin']) {
   $(id).addEventListener('change', (event) => window.aram.set(id, event.target.checked));

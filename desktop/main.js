@@ -1,5 +1,5 @@
 // ARAM: Mayhem augment overlay. Main process: game polling, augment data, OCR, tray and the click-through overlay window.
-const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, Menu, nativeImage, screen, session, shell, Tray } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, Menu, nativeImage, safeStorage, screen, session, shell, Tray } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const https = require('https');
@@ -30,7 +30,7 @@ let watching = false;
 let captureError = null;
 let quitting = false;
 
-const SETTINGS_DEFAULTS = { overlayEnabled: true, showWindowAtLaunch: true };
+const SETTINGS_DEFAULTS = { overlayEnabled: true, showWindowAtLaunch: true, platform: 'sg2' };
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...SETTINGS_DEFAULTS };
 try { settings = { ...SETTINGS_DEFAULTS, ...JSON.parse(fs.readFileSync(settingsPath(), 'utf8')) }; } catch { /* first run */ }
@@ -51,6 +51,8 @@ function matchSummary(game) {
       champion: player.championName,
       icon: (player.rawChampionName || '').replace('game_character_displayname_', ''),
       name: player.riotIdGameName || (player.riotId || player.summonerName || '').split('#')[0],
+      tag: player.riotIdTagLine || (player.riotId || '').split('#')[1] || '',
+      bot: Boolean(player.isBot),
       level: player.level,
       kills: (player.scores && player.scores.kills) || 0,
       deaths: (player.scores && player.scores.deaths) || 0,
@@ -61,6 +63,95 @@ function matchSummary(game) {
       me: player === me,
     })),
   };
+}
+
+// Ranks and champion mastery come from Riot's web API, which needs a Riot API key. Each user pastes their own in the
+// window; it is encrypted with safeStorage and kept in this computer's app data only (never in the app or the repo).
+// ARAM_RIOT_KEY=<key> stores a key on launch.
+const PLATFORMS = ['sg2', 'ph2', 'th2', 'tw2', 'vn2', 'kr', 'jp1', 'oc1', 'na1', 'br1', 'la1', 'la2', 'euw1', 'eun1', 'tr1', 'ru', 'me1'];
+// Riot ID lookups (account-v1) are global data served by the nearest regional cluster.
+const ACCOUNT_CLUSTER = { na1: 'americas', br1: 'americas', la1: 'americas', la2: 'americas', euw1: 'europe', eun1: 'europe', tr1: 'europe', ru: 'europe', me1: 'europe' };
+const riotKeyPath = () => path.join(app.getPath('userData'), 'riot-key.bin');
+let riotKeyError = null;
+
+function riotKey() {
+  try { return safeStorage.decryptString(fs.readFileSync(riotKeyPath())); } catch { return null; }
+}
+
+function setRiotKey(value) {
+  const key = String(value || '').trim();
+  if (key) fs.writeFileSync(riotKeyPath(), safeStorage.encryptString(key));
+  else fs.rmSync(riotKeyPath(), { force: true });
+  riotKeyError = null;
+  playerInfo.clear();
+}
+
+async function riotGet(host, apiPath) {
+  const response = await fetch(`https://${host}.api.riotgames.com${apiPath}`, { headers: { 'X-Riot-Token': riotKey() }, signal: AbortSignal.timeout(8000) });
+  if (response.status === 401 || response.status === 403) throw Object.assign(new Error('Riot API key was rejected (expired or invalid)'), { fatal: true });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Riot API ${response.status}`);
+  return response.json();
+}
+
+// Champion name key (as in rawChampionName, e.g. "MonkeyKing") -> numeric id, from Data Dragon; cached for offline use.
+let championIds = null;
+async function loadChampionIds() {
+  const cachePath = path.join(app.getPath('userData'), 'champion-ids.json');
+  try {
+    const versions = await (await fetch('https://ddragon.leagueoflegends.com/api/versions.json')).json();
+    const { data } = await (await fetch(`https://ddragon.leagueoflegends.com/cdn/${versions[0]}/data/en_US/champion.json`)).json();
+    championIds = Object.fromEntries(Object.values(data).map((entry) => [entry.id.toLowerCase(), Number(entry.key)]));
+    fs.writeFileSync(cachePath, JSON.stringify(championIds));
+  } catch {
+    try { championIds = JSON.parse(fs.readFileSync(cachePath, 'utf8')); } catch { championIds = {}; }
+  }
+}
+
+const titleCase = (word) => word.charAt(0) + word.slice(1).toLowerCase();
+function rankLabel(entries) {
+  const entry = (entries || []).find((queue) => queue.queueType === 'RANKED_SOLO_5x5') || (entries || []).find((queue) => queue.queueType === 'RANKED_FLEX_SR');
+  if (!entry) return 'Unranked';
+  return ['MASTER', 'GRANDMASTER', 'CHALLENGER'].includes(entry.tier) ? `${titleCase(entry.tier)} ${entry.leaguePoints} LP` : `${titleCase(entry.tier)} ${entry.rank}`;
+}
+
+// "<riot id>|<champion>" -> { rank, mastery } or { pending: true }; looked up once per player and champion.
+const playerInfo = new Map();
+async function lookupPlayer(player) {
+  const id = `${player.name}#${player.tag}|${player.icon}`;
+  if (playerInfo.has(id)) return;
+  playerInfo.set(id, { pending: true });
+  try {
+    const cluster = ACCOUNT_CLUSTER[settings.platform] || 'asia';
+    const account = await riotGet(cluster, `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(player.name)}/${encodeURIComponent(player.tag)}`);
+    if (!account) { playerInfo.set(id, {}); return; }
+    const championId = championIds[player.icon.toLowerCase()];
+    const [entries, mastery] = await Promise.all([
+      riotGet(settings.platform, `/lol/league/v4/entries/by-puuid/${account.puuid}`),
+      championId ? riotGet(settings.platform, `/lol/champion-mastery/v4/champion-masteries/by-puuid/${account.puuid}/by-champion/${championId}`) : null,
+    ]);
+    playerInfo.set(id, { rank: rankLabel(entries), mastery: mastery ? mastery.championLevel : 0 });
+  } catch (error) {
+    playerInfo.delete(id);
+    if (error.fatal) riotKeyError = error.message;
+    console.warn(`Rank lookup failed for a player: ${error.message}`);
+  }
+}
+
+// Look players up a few at a time (well inside a key's 20 requests/second), then refresh the window.
+let lookingUp = false;
+async function lookupMatch() {
+  if (lookingUp || !match || !riotKey() || riotKeyError || !safeStorage.isEncryptionAvailable()) return;
+  lookingUp = true;
+  if (!championIds) await loadChampionIds();
+  const todo = match.players.filter((player) => !player.bot && player.tag && !playerInfo.has(`${player.name}#${player.tag}|${player.icon}`));
+  for (let i = 0; i < todo.length; i += 3) await Promise.all(todo.slice(i, i + 3).map(lookupPlayer));
+  lookingUp = false;
+  if (todo.length) { sendMatch(); refreshUi(); }
+}
+
+function withPlayerInfo(summary) {
+  return summary && { ...summary, players: summary.players.map((player) => ({ ...player, ...playerInfo.get(`${player.name}#${player.tag}|${player.icon}`) })) };
 }
 
 // The last finished game ({ win, gameTime, players, mvp }), shown in the window until the next game starts.
@@ -76,17 +167,22 @@ function mvpIndex(players) {
 }
 
 function setResult(game, outcome) {
-  const { gameTime, players } = matchSummary(game);
+  const { gameTime, players } = withPlayerInfo(matchSummary(game));
   result = { win: outcome === 'Win', gameTime, players, mvp: players.length ? mvpIndex(players) : -1, endedAt: new Date().toISOString() };
   console.log(`Game over: ${outcome}`);
   showSettings();
   if (settingsWindow) settingsWindow.webContents.send('settings:result', result);
 }
 
+function sendMatch() {
+  if (settingsWindow) settingsWindow.webContents.send('settings:match', withPlayerInfo(match));
+}
+
 function setMatch(next) {
   if (JSON.stringify(next) === JSON.stringify(match)) return;
   match = next;
-  if (settingsWindow) settingsWindow.webContents.send('settings:match', match);
+  sendMatch();
+  lookupMatch();
 }
 
 function newerVersion(latest, current) {
@@ -116,8 +212,12 @@ function uiState() {
     showWindowAtLaunch: settings.showWindowAtLaunch,
     // Login items only make sense for the installed app, not a development run.
     openAtLogin: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
-    match,
+    match: withPlayerInfo(match),
     result,
+    platform: settings.platform,
+    platforms: PLATFORMS,
+    riotKeySaved: Boolean(riotKey()),
+    riotKeyError,
   };
 }
 
@@ -157,9 +257,14 @@ function applyOverlay() {
 function setSetting(key, value) {
   if (key === 'openAtLogin') {
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: value });
+  } else if (key === 'riotKey') {
+    setRiotKey(value);
+    lookupMatch();
   } else if (key in SETTINGS_DEFAULTS) {
+    if (key === 'platform') { playerInfo.clear(); riotKeyError = null; }
     settings[key] = value;
     fs.writeFileSync(settingsPath(), `${JSON.stringify(settings, null, 2)}\n`);
+    if (key === 'platform') lookupMatch();
   }
   applyOverlay();
   refreshUi();
@@ -422,6 +527,7 @@ app.whenReady().then(async () => {
     tray = new Tray(path.join(__dirname, 'tray.png'));
     tray.on('click', () => tray.popUpContextMenu());
   }
+  if (process.env.ARAM_RIOT_KEY) setRiotKey(process.env.ARAM_RIOT_KEY);
   ipcMain.handle('settings:state', () => uiState());
   ipcMain.on('settings:set', (event, key, value) => setSetting(key, value));
   ipcMain.on('settings:open', (event, target) => shell.openExternal(target === 'download' ? DOWNLOAD_URL : SITE_URL));
