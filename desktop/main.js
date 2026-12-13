@@ -259,11 +259,18 @@ function championSlug(player) {
   return Object.keys(overlayData.champions).find((slug) => overlayData.champions[slug].name === player.championName) || null;
 }
 
+// The side panel's content: first skill order and top core builds, with item names resolved.
+function panelData(slug) {
+  const { skillOrder = [], builds = [] } = overlayData.champions[slug];
+  return { skillOrder, builds: builds.map((build) => ({ ...build, items: build.items.map((id) => ({ id, name: overlayData.items[id] || String(id) })) })) };
+}
+
 function setChampion(next) {
   if (next === champion) return;
   champion = next;
   if (!champion) { watching = false; captureError = null; }
   overlayWindow.webContents.send('champion', champion);
+  overlayWindow.webContents.send('panel', { data: champion && panelData(champion), itemIcon: overlayData.itemIcon });
   refreshUi();
 }
 

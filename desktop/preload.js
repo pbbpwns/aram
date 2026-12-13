@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('overlay', {
   onChampion: (callback) => ipcRenderer.on('champion', (event, champion) => callback(champion)),
+  onPanel: (callback) => ipcRenderer.on('panel', (event, panel) => callback(panel)),
   onLeagueWindow: (callback) => ipcRenderer.on('league-window', (event, bounds) => callback(bounds)),
   onWatch: (callback) => ipcRenderer.on('watch', (event, reason) => callback(reason)),
   onCaptureAllowed: (callback) => ipcRenderer.on('capture-allowed', (event, allowed) => callback(allowed)),

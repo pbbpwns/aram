@@ -1,5 +1,5 @@
 // Overlay renderer: captures the screen while a game runs, watches for the augment screen and draws a rank badge per card.
-const { gameArea, windowArea, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage } = window.AramRecognition;
+const { gameArea, windowArea, sidePanelBox, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage } = window.AramRecognition;
 
 const CHECK_MS = 500;
 // Captured at most 1080 pixels tall: the 12 test names still match exactly, and a frame copies out in a few ms.
@@ -17,6 +17,13 @@ const BADGE_TOP = 0.56;
 const TOP_RANKS = 3;
 
 const badges = document.getElementById('badges');
+const panel = document.getElementById('panel');
+// Skill order and builds for the current champion (from the main process), drawn while the augment screen is open.
+window.overlay.onPanel(({ data, itemIcon }) => {
+  if (data) AramPanel.render(panel, data, itemIcon);
+  else panel.replaceChildren();
+  render();
+});
 let stream = null;
 // Newest captured VideoFrame not yet checked; null when the screen has not changed since the last check.
 let pending = null;
@@ -178,9 +185,18 @@ async function tick() {
 
 function render() {
   badges.replaceChildren();
+  panel.hidden = true;
   if (!current) return;
   // Capture pixels -> screen points, minus where macOS actually put the window (it keeps it below the menu bar).
   const toScreen = screen.width / frameSize.width;
+  const box = sidePanelBox(current.area);
+  if (box && panel.childElementCount) {
+    panel.style.setProperty('--u', `${(current.area.height * toScreen) / 100}px`);
+    panel.style.left = `${box.left * toScreen - window.screenX}px`;
+    panel.style.top = `${box.centreY * toScreen - window.screenY}px`;
+    panel.style.width = `${box.width * toScreen}px`;
+    panel.hidden = false;
+  }
   const cards = layout(frameSize, current.area);
   current.results.forEach((result, slot) => {
     const box = cards[slot].name;

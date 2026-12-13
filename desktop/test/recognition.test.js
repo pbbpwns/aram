@@ -90,6 +90,10 @@ async function main() {
       assert.deepStrictEqual(recognition.buttonStates(frame, area), fixture.buttons, `${fixture.file}: button states`);
       assert.strictEqual(recognition.hasAugmentButton(frame, area), fixture.cardButton, `${fixture.file}: card button`);
       assert.strictEqual(cardButtonElsewhere(frame, area), null, `${fixture.file}: card button check fires elsewhere`);
+      // The side panel sits right of the cards (the right card's frame reaches ~0.49 game heights from the centre) and
+      // inside the game area; none of these screenshots is too narrow for it.
+      const panel = recognition.sidePanelBox(area);
+      assert.ok(panel && panel.left >= area.left + area.width / 2 + 0.5 * area.height && panel.left + panel.width <= area.left + area.width, `${fixture.file}: side panel position`);
       assert.ok(recognition.isAugmentScreen(frame, area), `${fixture.file}: should detect the augment screen`);
       assert.ok(!recognition.isAugmentScreen(paintedBand(frame, area, 0.68, 0.73), area), `${fixture.file}: should not detect without buttons`);
       assert.ok(!recognition.isAugmentScreen(paintedBand(frame, area, 0.39, 0.44), area), `${fixture.file}: should not detect without cards`);
@@ -138,6 +142,15 @@ async function main() {
     const pickRate = (entry) => Number(entry.pick_rate ?? entry.popular ?? 0);
     const website = augments.filter((entry) => typeof entry?.name === 'string').sort((a, b) => pickRate(b) - pickRate(a)).map((entry) => entry.name);
     assert.deepStrictEqual(champion.order.map((index) => overlay.augments[index]), website, `${slug}: overlay order matches the website`);
+    // Side panel: the website's first skill order and its top 3 core builds (app.js sorts builds by pick rate).
+    const record = JSON.parse(source.slice(source.indexOf('= {"name"') + 2).replace(/;\s*$/, ''));
+    assert.deepStrictEqual(champion.skillOrder.map((skill) => skill.key), record.skills?.orders?.[0] || [], `${slug}: skill order`);
+    const builds = [...(record.items?.coreBuilds || [])].sort((a, b) => b.pick_rate - a.pick_rate).slice(0, 3);
+    assert.deepStrictEqual(
+      champion.builds.map((build) => [build.items.map((id) => overlay.items[id]), build.pick.toFixed(1), build.win.toFixed(1), build.games]),
+      builds.map((build) => [build.metaBuildItems.map((item) => item.name), build.pick_rate.toFixed(1), build.win_rate.toFixed(1), build.play]),
+      `${slug}: core builds`,
+    );
   }
   console.log(`\n${correct}/${cards} cards correct (${((correct / cards) * 100).toFixed(0)}%)`);
   if (correct / cards < 0.98) process.exitCode = 1;

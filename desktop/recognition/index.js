@@ -9,6 +9,9 @@
   const CARD_OFFSETS = [-0.34, 0, 0.34];
   const NAME_BOX = { top: 0.395, bottom: 0.43, halfWidth: 0.12 };
   const BUTTON_BOX = { top: 0.692, bottom: 0.718, halfWidth: 0.025 };
+  // Side panel (skill order, builds): the strip right of the cards (whose right edge is ~0.49 game heights from the
+  // centre), centred on the cards' middle, clear of the teammate portraits lower down the right edge.
+  const SIDE_PANEL = { left: 0.52, rightMargin: 0.02, centre: 0.42, minWidth: 0.2, maxWidth: 0.34 };
   // The augment (card) button under the cards; it also stays on the HUD while an augment is banked.
   const CARD_BUTTON_FILL = { top: 0.775, bottom: 0.81, halfWidth: 0.075 };
   const CARD_BUTTON_RIM = { top: 0.762, bottom: 0.768, halfWidth: 0.075 };
@@ -43,6 +46,14 @@
     const top = Math.round((bounds.y + titleBar) * pixelsPerPoint);
     const left = Math.round(bounds.x * pixelsPerPoint);
     return { left, top, width: Math.round(bounds.width * pixelsPerPoint), height: Math.round((bounds.height - titleBar) * pixelsPerPoint) };
+  }
+
+  // Where the side panel goes in the game area, or null when the screen is too narrow (e.g. 4:3).
+  function sidePanelBox(area) {
+    const left = area.left + area.width / 2 + SIDE_PANEL.left * area.height;
+    const width = Math.min(area.left + area.width - SIDE_PANEL.rightMargin * area.height - left, SIDE_PANEL.maxWidth * area.height);
+    if (width < SIDE_PANEL.minWidth * area.height) return null;
+    return { left: Math.round(left), width: Math.round(width), centreY: Math.round(area.top + SIDE_PANEL.centre * area.height) };
   }
 
   function boxAt(area, offset, box) {
@@ -180,5 +191,5 @@
     return position >= 0 ? { rank: position + 1, total: champion.order.length } : null;
   }
 
-  return { gameArea, windowArea, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage, matchName, createReader, rankFor };
+  return { gameArea, windowArea, sidePanelBox, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage, matchName, createReader, rankFor };
 });

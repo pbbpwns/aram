@@ -107,6 +107,22 @@ function desktopVersion() {
   try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'package.json'), 'utf8')).version || null; } catch { return null; }
 }
 
+// The overlay's side panel: the first skill order and the top 3 core builds (by pick rate, as on the website).
+// Items are stored as ids, with names and an icon URL template shared by all champions.
+const OVERLAY_BUILDS = 3;
+const itemId = (item) => Number((item.image_url || '').match(/\/item\/(\d+)\.png/)?.[1]) || null;
+
+function overlayExtras(champion, items) {
+  const abilities = Object.fromEntries((champion.skills?.abilities || []).map((ability) => [ability.key, ability.name]));
+  const skillOrder = (champion.skills?.orders?.[0] || []).map((key) => ({ key, name: abilities[key] || key }));
+  const builds = [...(champion.items?.coreBuilds || [])].sort((a, b) => b.pick_rate - a.pick_rate).slice(0, OVERLAY_BUILDS).map((build) => {
+    const ids = build.metaBuildItems.map((item) => { const id = itemId(item); if (id) items[id] = item.name; return id; }).filter(Boolean);
+    // Raw rates: the overlay formats them with toFixed(1) like the website, so both show the same digits.
+    return { items: ids, pick: build.pick_rate, win: build.win_rate, games: build.play ?? null };
+  });
+  return { skillOrder, builds };
+}
+
 // Compact index for the desktop overlay: every augment name once, and each champion's augments as indexes ordered by pick rate.
 function overlayIndex(champions, catalog) {
   const augments = [...new Set(catalog.flatMap(({ slug }) => champions[slug].augments.map((augment) => augment.name)))].sort((a, b) => a.localeCompare(b));
@@ -114,8 +130,15 @@ function overlayIndex(champions, catalog) {
   // Same ordering as the website (app.js): pick rate, with ties left in OP.GG's order, since rates are rounded to 0.01%.
   const pickRate = (augment) => Number(augment.pick_rate ?? augment.popular ?? 0);
   const byPickRate = (a, b) => pickRate(b) - pickRate(a);
-  const overlayChampions = Object.fromEntries(catalog.map(({ slug, name }) => [slug, { name, order: [...champions[slug].augments].sort(byPickRate).map((augment) => indexOf.get(augment.name)) }]));
-  return { generatedAt: new Date().toISOString(), latestAppVersion: desktopVersion(), augments, champions: overlayChampions };
+  const items = {};
+  const overlayChampions = Object.fromEntries(catalog.map(({ slug, name }) => [slug, {
+    name,
+    order: [...champions[slug].augments].sort(byPickRate).map((augment) => indexOf.get(augment.name)),
+    ...overlayExtras(champions[slug], items),
+  }]));
+  const anyItem = catalog.flatMap(({ slug }) => champions[slug].items?.coreBuilds || []).flatMap((build) => build.metaBuildItems).find(itemId);
+  const itemIcon = anyItem ? anyItem.image_url.replace(/\/item\/\d+\.png.*/, '/item/{id}.png') : null;
+  return { generatedAt: new Date().toISOString(), latestAppVersion: desktopVersion(), augments, items, itemIcon, champions: overlayChampions };
 }
 
 async function championCatalog() {
@@ -140,6 +163,13 @@ async function mapWithConcurrency(values, limit, callback) {
 }
 
 async function main() {
+  // --overlay-only: rebuild data/overlay.json from the champion files already on disk, without fetching OP.GG.
+  if (process.argv.includes('--overlay-only')) {
+    const { catalog, champions } = previousSnapshot();
+    fs.writeFileSync(path.join(__dirname, '..', 'data', 'overlay.json'), `${JSON.stringify(overlayIndex(champions, catalog.filter(({ slug }) => champions[slug])))}\n`);
+    console.log('Rebuilt data/overlay.json');
+    return;
+  }
   const allChampions = process.argv.includes('--all');
   const requestedSlug = process.argv.find((value) => value.startsWith('--champion='))?.split('=')[1] || 'gangplank';
   const catalog = allChampions ? await championCatalog() : [{ name: requestedSlug[0].toUpperCase() + requestedSlug.slice(1), slug: requestedSlug }];
