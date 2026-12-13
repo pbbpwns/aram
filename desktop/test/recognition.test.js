@@ -10,6 +10,7 @@ const overlay = require('../../data/overlay.json');
 const fixtures = [
   { file: 'start-lv3-1280x720.jpg', buttons: ['ready', 'used', 'ready'], names: ['Bolstered', 'Ultimate Unstoppable', 'First-Aid Kit'] },
   { file: 'lv21-2000x1295.jpg', buttons: ['ready', 'ready', 'ready'], names: ['Homeguard', 'ADAPt', 'Ultimate Unstoppable'] },
+  { file: 'illaoi-gold-lv6-2000x1295.jpg', buttons: ['ready', 'ready', 'ready'], names: ['Still Here', 'Shrink Ray', 'Arcane Axiom'] },
 ];
 
 function load(file) {
