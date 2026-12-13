@@ -1,5 +1,5 @@
 // Overlay renderer: captures the screen while a game runs, watches for the augment screen and draws a rank badge per card.
-const { gameArea, windowArea, sidePanelBox, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage } = window.AramRecognition;
+const { gameArea, windowArea, sidePanelBox, shopPanelBox, isShopOpen, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage } = window.AramRecognition;
 
 const CHECK_MS = 500;
 // Captured at most 1080 pixels tall: the 12 test names still match exactly, and a frame copies out in a few ms.
@@ -12,6 +12,10 @@ const RETRY_MS = 8000;
 // then stop capturing once neither has been seen for STOP_MS.
 const GRACE_MS = 5000;
 const STOP_MS = 1500;
+// The shop is only usable on the fountain: at game start (or launch) watch this long for it, and after a respawn
+// keep watching this long while the player is still on the fountain.
+const START_SHOP_MS = 30000;
+const RESPAWN_SHOP_MS = 10000;
 // Badges sit in the empty lower half of each card, clear of the name and the reroll button, so they never disturb reading.
 const BADGE_TOP = 0.56;
 const TOP_RANKS = 3;
@@ -42,8 +46,11 @@ window.overlay.onLeagueWindow((bounds) => { leagueWindow = bounds; });
 
 let champion = null;
 let captureAllowed = false;
-// While watching: { since, lastSeen } (performance.now() times); null when not capturing.
+// While watching: { since, lastSeen, holdUntil } (performance.now() times); null when not capturing.
+// holdUntil keeps watching regardless of what is on screen (dead, or on the fountain where the shop can open).
 let watching = null;
+// Game area while the shop is open (panel shown right of it); null when closed.
+let shopArea = null;
 window.overlay.onChampion((next) => { champion = next; if (!champion) watching = null; updateCapture(); });
 // Overlay turned off mid-watch: stop watching too, so turning it back on waits for the next augment level or death.
 window.overlay.onCaptureAllowed((allowed) => {
@@ -51,11 +58,18 @@ window.overlay.onCaptureAllowed((allowed) => {
   if (!allowed && watching) { watching = null; window.overlay.watching(false); }
   updateCapture();
 });
-window.overlay.onWatch((reason) => {
+function startWatching(reason, holdMs) {
   console.log(`[watch] start (${reason})`);
   if (!watching) window.overlay.watching(true);
-  watching = { since: performance.now(), lastSeen: 0 };
+  const now = performance.now();
+  watching = { since: now, lastSeen: 0, holdUntil: Math.max(watching ? watching.holdUntil : 0, now + holdMs) };
   updateCapture();
+}
+// The first watch of a game (level 3, also when launched mid-game) covers shopping on the fountain at the start.
+window.overlay.onWatch((reason) => startWatching(reason, reason === 'level 3' ? START_SHOP_MS : 0));
+window.overlay.onDead((dead) => {
+  if (dead) startWatching('dead', Infinity);
+  else if (watching) watching.holdUntil = performance.now() + RESPAWN_SHOP_MS;
 });
 
 async function updateCapture() {
@@ -115,6 +129,7 @@ function stopCapture() {
   stream = null;
   if (pending) pending.close();
   pending = null;
+  shopArea = null;
   current = null;
   render();
 }
@@ -140,11 +155,13 @@ async function tick() {
     // Windowed mode (or any Windows window): lay the cards out in League's window. Otherwise the game fills the screen.
     const area = leagueWindow ? windowArea(leagueWindow, frame.width / screen.width) : gameArea(frame);
     const open = timed('check', () => isAugmentScreen(frame, area));
+    const shop = !open && isShopOpen(frame, area);
     const now = performance.now();
-    if (open || hasAugmentButton(frame, area)) watching.lastSeen = now;
+    if (open || shop || hasAugmentButton(frame, area)) watching.lastSeen = now;
+    if (Boolean(shopArea) !== shop || (shop && shopArea.height !== area.height)) { shopArea = shop ? area : null; render(); }
     if (!open) {
       if (current) { current = null; render(); }
-      if (now - Math.max(watching.lastSeen, watching.since + GRACE_MS) > STOP_MS) {
+      if (now > watching.holdUntil && now - Math.max(watching.lastSeen, watching.since + GRACE_MS) > STOP_MS) {
         console.log('[watch] stop (no augment waiting)');
         watching = null;
         window.overlay.watching(false);
@@ -183,20 +200,30 @@ async function tick() {
   }
 }
 
+// The panel's natural width at full size, in game heights; narrower boxes (right of the shop) scale it down.
+const PANEL_WIDTH = 0.22;
+
+function placePanel(area, box, toScreen) {
+  if (!box || !panel.childElementCount) return;
+  const scale = Math.min(1, box.width / (PANEL_WIDTH * area.height));
+  panel.style.setProperty('--u', `${(area.height * toScreen * scale) / 100}px`);
+  panel.style.left = `${box.left * toScreen - window.screenX}px`;
+  panel.style.top = `${box.centreY * toScreen - window.screenY}px`;
+  panel.style.width = `${box.width * toScreen}px`;
+  panel.hidden = false;
+}
+
 function render() {
   badges.replaceChildren();
   panel.hidden = true;
-  if (!current) return;
+  if (!frameSize) return;
   // Capture pixels -> screen points, minus where macOS actually put the window (it keeps it below the menu bar).
   const toScreen = screen.width / frameSize.width;
-  const box = sidePanelBox(current.area);
-  if (box && panel.childElementCount) {
-    panel.style.setProperty('--u', `${(current.area.height * toScreen) / 100}px`);
-    panel.style.left = `${box.left * toScreen - window.screenX}px`;
-    panel.style.top = `${box.centreY * toScreen - window.screenY}px`;
-    panel.style.width = `${box.width * toScreen}px`;
-    panel.hidden = false;
+  if (!current) {
+    if (shopArea) placePanel(shopArea, shopPanelBox(shopArea), toScreen);
+    return;
   }
+  placePanel(current.area, sidePanelBox(current.area), toScreen);
   const cards = layout(frameSize, current.area);
   current.results.forEach((result, slot) => {
     const box = cards[slot].name;

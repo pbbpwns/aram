@@ -12,6 +12,9 @@
   // Side panel (skill order, builds): the strip right of the cards (whose right edge is ~0.49 game heights from the
   // centre), centred on the cards' middle, clear of the teammate portraits lower down the right edge.
   const SIDE_PANEL = { left: 0.52, rightMargin: 0.02, centre: 0.42, minWidth: 0.2, maxWidth: 0.34 };
+  // The shop window's gold frame (measured on a 2000x1295 capture): vertical edges at these offsets from the centre,
+  // top edge at SHOP.top. With the shop open the side panel moves into the strip right of it.
+  const SHOP = { left: -0.417, right: 0.548, top: 0.067, spanTop: 0.1, spanBottom: 0.72, slack: 0.008, panelGap: 0.015 };
   // The augment (card) button under the cards; it also stays on the HUD while an augment is banked.
   const CARD_BUTTON_FILL = { top: 0.775, bottom: 0.81, halfWidth: 0.075 };
   const CARD_BUTTON_RIM = { top: 0.762, bottom: 0.768, halfWidth: 0.075 };
@@ -53,6 +56,47 @@
     const left = area.left + area.width / 2 + SIDE_PANEL.left * area.height;
     const width = Math.min(area.left + area.width - SIDE_PANEL.rightMargin * area.height - left, SIDE_PANEL.maxWidth * area.height);
     if (width < SIDE_PANEL.minWidth * area.height) return null;
+    return { left: Math.round(left), width: Math.round(width), centreY: Math.round(area.top + SIDE_PANEL.centre * area.height) };
+  }
+
+  // Does a frame-coloured line run down (or across) most of this span? Frame = bright-ish and not strongly coloured.
+  const isFrame = (r, g, b) => Math.max(r, g, b) >= 70 && Math.max(r, g, b) - Math.min(r, g, b) < 75;
+  function lineShare(frame, x0, y0, dx, dy, steps) {
+    let hits = 0;
+    for (let i = 0; i < steps; i += 1) {
+      const x = Math.round(x0 + dx * i);
+      const y = Math.round(y0 + dy * i);
+      const index = (y * frame.width + x) * 4;
+      if (isFrame(frame.data[index], frame.data[index + 1], frame.data[index + 2])) hits += 1;
+    }
+    return hits / steps;
+  }
+  function verticalLineNear(frame, area, offset) {
+    const centre = area.left + area.width / 2 + offset * area.height;
+    const top = area.top + SHOP.spanTop * area.height;
+    const steps = Math.round((SHOP.spanBottom - SHOP.spanTop) * area.height / 2);
+    for (let x = Math.round(centre - SHOP.slack * area.height); x <= centre + SHOP.slack * area.height; x += 1) {
+      if (x >= 0 && x < frame.width && lineShare(frame, x, top, 0, 2, steps) > 0.85) return true;
+    }
+    return false;
+  }
+
+  // The shop is open when its frame's left, right and top edges are all where they should be.
+  function isShopOpen(frame, area = wholeFrame(frame)) {
+    if (!verticalLineNear(frame, area, SHOP.left) || !verticalLineNear(frame, area, SHOP.right)) return false;
+    const left = area.left + area.width / 2 + (SHOP.left + 0.05) * area.height;
+    const steps = Math.round((SHOP.right - SHOP.left - 0.1) * area.height / 3);
+    for (let y = Math.round(area.top + (SHOP.top - SHOP.slack) * area.height); y <= area.top + (SHOP.top + SHOP.slack) * area.height; y += 1) {
+      if (lineShare(frame, left, y, 3, 0, steps) > 0.85) return true;
+    }
+    return false;
+  }
+
+  // Side panel position while the shop is open: right of the shop, same vertical centre. Narrow, so the panel scales down.
+  function shopPanelBox(area) {
+    const left = area.left + area.width / 2 + (SHOP.right + SHOP.panelGap) * area.height;
+    const width = Math.min(area.left + area.width - SIDE_PANEL.rightMargin * area.height - left, SIDE_PANEL.maxWidth * area.height);
+    if (width < 0.12 * area.height) return null;
     return { left: Math.round(left), width: Math.round(width), centreY: Math.round(area.top + SIDE_PANEL.centre * area.height) };
   }
 
@@ -191,5 +235,5 @@
     return position >= 0 ? { rank: position + 1, total: champion.order.length } : null;
   }
 
-  return { gameArea, windowArea, sidePanelBox, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage, matchName, createReader, rankFor };
+  return { gameArea, windowArea, sidePanelBox, shopPanelBox, isShopOpen, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage, matchName, createReader, rankFor };
 });

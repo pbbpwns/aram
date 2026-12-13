@@ -278,19 +278,19 @@ function setChampion(next) {
 
 // Screen capture costs the game frames, so the overlay only captures while an augment can be on screen.
 // Augments are offered at these levels (the first at game start) and can be banked; the augment screen also pops up on
-// death while one is banked. The overlay page stops watching once neither the screen nor the card button shows.
+// death while one is banked, and the shop can only be used while dead or on the fountain. The overlay page stops
+// watching once none of the augment screen, the card button and the shop shows (after any death or fountain time).
 const AUGMENT_LEVELS = [3, 7, 11, 15, 21];
 let lastLevel = 0;
-let wasDead = false;
+// ARAM only lets you shop while dead or on the fountain, so the overlay also watches (for the shop) while dead.
+let deadSent = false;
 
-function watchReason(game, player) {
+// Deaths are sent separately ('dead'): the overlay watches for the whole death, for the augment pop-up and the shop.
+function watchReason(game) {
   const level = game.activePlayer.level || 0;
   const crossed = AUGMENT_LEVELS.find((augmentLevel) => lastLevel < augmentLevel && augmentLevel <= level);
-  const died = player.isDead && !wasDead;
   lastLevel = level;
-  wasDead = player.isDead;
-  if (crossed) return `level ${crossed}`;
-  return died ? 'death' : null;
+  return crossed ? `level ${crossed}` : null;
 }
 
 let lastWindow = 'null';
@@ -301,9 +301,12 @@ async function pollGame() {
     const game = await liveGame();
     const player = ownPlayer(game);
     setChampion(championSlug(player));
-    if (!champion) { lastLevel = 0; wasDead = false; }
-    const reason = champion && watchReason(game, player);
+    if (!champion) lastLevel = 0;
+    const reason = champion && watchReason(game);
     if (reason) overlayWindow.webContents.send('watch', reason);
+    const dead = Boolean(champion && player.isDead);
+    if (dead !== deadSent) overlayWindow.webContents.send('dead', dead);
+    deadSent = dead;
   }
   const window = JSON.stringify(champion && !DEMO_IMAGE ? await leagueWindow() : null);
   if (window !== lastWindow) overlayWindow.webContents.send('league-window', JSON.parse(window));

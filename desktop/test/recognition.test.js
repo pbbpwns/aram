@@ -59,6 +59,8 @@ function paintedBand(frame, area, from, to) {
 
 // An augment banked with the augment screen closed: only the card button shows.
 const banked = { file: 'banked-closed-lv13-2000x1295.jpg' };
+// The item shop open (Recommended tab).
+const shop = { file: 'shop-recommended-2000x1295.jpg' };
 
 // The card-button check must not fire anywhere else in a frame: slide it over a coarse grid away from the real button.
 function cardButtonElsewhere(frame, area) {
@@ -90,6 +92,7 @@ async function main() {
       assert.deepStrictEqual(recognition.buttonStates(frame, area), fixture.buttons, `${fixture.file}: button states`);
       assert.strictEqual(recognition.hasAugmentButton(frame, area), fixture.cardButton, `${fixture.file}: card button`);
       assert.strictEqual(cardButtonElsewhere(frame, area), null, `${fixture.file}: card button check fires elsewhere`);
+      assert.ok(!recognition.isShopOpen(frame, area), `${fixture.file}: not the shop`);
       // The side panel sits right of the cards (the right card's frame reaches ~0.49 game heights from the centre) and
       // inside the game area; none of these screenshots is too narrow for it.
       const panel = recognition.sidePanelBox(area);
@@ -131,6 +134,14 @@ async function main() {
     assert.ok(recognition.hasAugmentButton(bankedFrame), `${banked.file}: card button while banked`);
     assert.ok(!recognition.isAugmentScreen(bankedFrame), `${banked.file}: augment screen closed`);
     assert.strictEqual(cardButtonElsewhere(bankedFrame, recognition.gameArea(bankedFrame)), null, `${banked.file}: card button check fires elsewhere`);
+    assert.ok(!recognition.isShopOpen(bankedFrame), `${banked.file}: not the shop`);
+    const shopFrame = load(shop.file);
+    const shopArea = recognition.gameArea(shopFrame);
+    assert.ok(recognition.isShopOpen(shopFrame, shopArea), `${shop.file}: shop open`);
+    assert.ok(!recognition.isAugmentScreen(shopFrame, shopArea), `${shop.file}: not the augment screen`);
+    // Its panel goes right of the shop's right frame edge (x = 1709 here) and inside the screen.
+    const shopPanel = recognition.shopPanelBox(shopArea);
+    assert.ok(shopPanel && shopPanel.left > 1709 && shopPanel.left + shopPanel.width <= shopFrame.width, `${shop.file}: panel right of the shop`);
   } finally {
     await reader.terminate();
   }
