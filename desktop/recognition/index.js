@@ -11,17 +11,37 @@
   const BUTTON_BOX = { top: 0.692, bottom: 0.718, halfWidth: 0.025 };
   const OCR_CHARACTERS = " !',-2:?ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-  function boxAt(frame, offset, box) {
-    const { width, height } = frame;
-    const centre = width / 2 + offset * height;
-    const left = Math.max(0, Math.round(centre - box.halfWidth * height));
-    const right = Math.min(width, Math.round(centre + box.halfWidth * height));
-    const top = Math.round(box.top * height);
-    return { left, top, width: right - left, height: Math.round(box.bottom * height) - top };
+  const wholeFrame = (frame) => ({ left: 0, top: 0, width: frame.width, height: frame.height });
+
+  // Full-screen games on notched MacBooks are drawn below a black band, so the game can be shorter than the capture.
+  // A row counts as black when nearly all of it is, because macOS puts its screen-recording dot in that band.
+  function gameArea(frame) {
+    const blackRow = (y) => {
+      let lit = 0;
+      for (let x = 0; x < frame.width; x += 4) {
+        const index = (y * frame.width + x) * 4;
+        if (frame.data[index] > 8 || frame.data[index + 1] > 8 || frame.data[index + 2] > 8) lit += 1;
+      }
+      return lit <= frame.width / 4 / 50;
+    };
+    let top = 0;
+    while (top < frame.height / 4 && blackRow(top)) top += 1;
+    let bottom = frame.height;
+    while (bottom > (frame.height * 3) / 4 && blackRow(bottom - 1)) bottom -= 1;
+    return { left: 0, top, width: frame.width, height: bottom - top };
   }
 
-  function layout(frame) {
-    return CARD_OFFSETS.map((offset) => ({ name: boxAt(frame, offset, NAME_BOX), button: boxAt(frame, offset, BUTTON_BOX) }));
+  function boxAt(area, offset, box) {
+    const centre = area.left + area.width / 2 + offset * area.height;
+    const left = Math.max(area.left, Math.round(centre - box.halfWidth * area.height));
+    const right = Math.min(area.left + area.width, Math.round(centre + box.halfWidth * area.height));
+    const top = area.top + Math.round(box.top * area.height);
+    return { left, top, width: right - left, height: area.top + Math.round(box.bottom * area.height) - top };
+  }
+
+  // area: where the game is drawn inside the frame (see gameArea); defaults to the whole frame.
+  function layout(frame, area = wholeFrame(frame)) {
+    return CARD_OFFSETS.map((offset) => ({ name: boxAt(area, offset, NAME_BOX), button: boxAt(area, offset, BUTTON_BOX) }));
   }
 
   function pixelShare(frame, box, test) {
@@ -41,8 +61,8 @@
   const isWarm = (r, g, b) => r >= 45 && r > g && g > b && r - b >= 30;
   const isGrey = (r, g, b) => Math.max(r, g, b) - Math.min(r, g, b) < 18 && r >= 25;
 
-  function buttonStates(frame) {
-    return layout(frame).map(({ button }) => {
+  function buttonStates(frame, area) {
+    return layout(frame, area).map(({ button }) => {
       if (pixelShare(frame, button, isWarm) > 0.5) return 'ready';
       if (pixelShare(frame, button, isGrey) > 0.5) return 'used';
       return 'none';
@@ -50,8 +70,8 @@
   }
 
   // Cheap per-frame check: the screen is open when every slot has a button and at least one still offers a reroll.
-  function isAugmentScreen(frame) {
-    const states = buttonStates(frame);
+  function isAugmentScreen(frame, area) {
+    const states = buttonStates(frame, area);
     return states.every((state) => state !== 'none') && states.includes('ready');
   }
 
@@ -64,7 +84,8 @@
   // that Tesseract reads directly. Keeping greyscale instead of thresholding preserves anti-aliased edges: on the 720p
   // capture thresholding turned "Bolstered" into "Ralstered", while greyscale read every name exactly.
   function nameImage(frame, box, targetTextHeight = 48) {
-    const scale = Math.max(1, targetTextHeight / (0.016 * frame.height));
+    const textHeight = (box.height * 0.016) / (NAME_BOX.bottom - NAME_BOX.top);
+    const scale = Math.max(1, targetTextHeight / textHeight);
     const width = Math.round(box.width * scale);
     const height = Math.round(box.height * scale);
     const header = new TextEncoder().encode(`P5\n${width} ${height}\n255\n`);
@@ -112,14 +133,17 @@
   async function createReader(Tesseract, options = {}) {
     const worker = await Tesseract.createWorker('eng', 1, options);
     await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: OCR_CHARACTERS });
+    // image: a name crop from nameImage(), so callers can crop in one process and read in another.
+    async function readName(image, names) {
+      const { data } = await worker.recognize(image);
+      return matchName(data.text.trim(), names);
+    }
     return {
-      async readCards(frame, names, slots = [0, 1, 2]) {
-        const cards = layout(frame);
+      readName,
+      async readCards(frame, names, slots = [0, 1, 2], area) {
+        const cards = layout(frame, area);
         const results = [];
-        for (const slot of slots) {
-          const { data } = await worker.recognize(nameImage(frame, cards[slot].name));
-          results.push({ slot, ...matchName(data.text.trim(), names) });
-        }
+        for (const slot of slots) results.push({ slot, ...(await readName(nameImage(frame, cards[slot].name), names)) });
         return results;
       },
       terminate: () => worker.terminate(),
@@ -134,5 +158,5 @@
     return position >= 0 ? { rank: position + 1, total: champion.order.length } : null;
   }
 
-  return { layout, buttonStates, isAugmentScreen, nameImage, matchName, createReader, rankFor };
+  return { gameArea, layout, buttonStates, isAugmentScreen, nameImage, matchName, createReader, rankFor };
 });

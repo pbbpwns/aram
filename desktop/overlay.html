@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; font-family: -apple-system, 'Segoe UI', sans-serif; }
+    .badge {
+      position: absolute;
+      transform: translateX(-50%);
+      padding: 0.6vh 1.6vh;
+      border-radius: 1vh;
+      background: rgba(10, 14, 24, 0.85);
+      border: 0.25vh solid #6b7280;
+      color: #e5e7eb;
+      font-size: 3.6vh;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge small { font-size: 0.55em; font-weight: 500; opacity: 0.75; }
+    .badge.top { border-color: #f5c542; color: #f5c542; }
+    .badge.unknown { opacity: 0.6; font-size: 2.2vh; }
+  </style>
+</head>
+<body>
+  <div id="badges"></div>
+  <script src="recognition/index.js"></script>
+  <script src="overlay.js"></script>
+</body>
+</html>

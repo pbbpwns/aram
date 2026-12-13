@@ -17,6 +17,30 @@ function load(file) {
   return { width, height, data: new Uint8ClampedArray(data.buffer) };
 }
 
+// Nearest-neighbour copy at another height, like the overlay's small per-tick frame.
+function resized(frame, height) {
+  const width = Math.round((frame.width * height) / frame.height);
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const source = (Math.floor((y * frame.height) / height) * frame.width + Math.floor((x * frame.width) / width)) * 4;
+      data.set(frame.data.subarray(source, source + 4), (y * width + x) * 4);
+    }
+  }
+  return { width, height, data };
+}
+
+// The same frame drawn below a black band, like a full-screen game on a notched MacBook, with macOS's purple recording dot in it.
+function belowNotch(frame, band) {
+  const data = new Uint8ClampedArray(frame.width * (frame.height + band) * 4);
+  for (let index = 3; index < band * frame.width * 4; index += 4) data[index] = 255;
+  for (let y = 2; y < band - 2; y += 1) {
+    for (let x = frame.width - 20; x < frame.width - 8; x += 1) data.set([140, 90, 255], (y * frame.width + x) * 4);
+  }
+  data.set(frame.data, band * frame.width * 4);
+  return { width: frame.width, height: frame.height + band, data };
+}
+
 // The same frame with the button row painted map-blue, i.e. normal gameplay.
 function withoutButtons(frame) {
   const copy = { ...frame, data: new Uint8ClampedArray(frame.data) };
@@ -29,7 +53,8 @@ function withoutButtons(frame) {
 async function main() {
   const cachePath = path.join(__dirname, '..', '.cache');
   fs.mkdirSync(cachePath, { recursive: true });
-  const reader = await recognition.createReader(Tesseract, { cachePath });
+  const langPath = path.dirname(require.resolve('@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'));
+  const reader = await recognition.createReader(Tesseract, { cachePath, langPath, gzip: true });
   let cards = 0;
   let correct = 0;
   try {
@@ -38,6 +63,13 @@ async function main() {
       assert.deepStrictEqual(recognition.buttonStates(frame), fixture.buttons, `${fixture.file}: button states`);
       assert.ok(recognition.isAugmentScreen(frame), `${fixture.file}: should detect the augment screen`);
       assert.ok(!recognition.isAugmentScreen(withoutButtons(frame)), `${fixture.file}: should not detect without buttons`);
+      assert.deepStrictEqual(recognition.buttonStates(resized(frame, 540)), fixture.buttons, `${fixture.file}: button states at 540p`);
+      const notched = belowNotch(frame, Math.round(frame.height * 0.03));
+      const area = recognition.gameArea(notched);
+      assert.deepStrictEqual(area, { left: 0, top: notched.height - frame.height, width: frame.width, height: frame.height }, `${fixture.file}: game area below notch`);
+      assert.deepStrictEqual(recognition.gameArea(frame), { left: 0, top: 0, width: frame.width, height: frame.height }, `${fixture.file}: game area without notch`);
+      const notchedReads = await reader.readCards(notched, overlay.augments, [0, 1, 2], area);
+      assert.deepStrictEqual(notchedReads.map((result) => result.name), fixture.names, `${fixture.file}: names below notch`);
 
       let started = performance.now();
       for (let i = 0; i < 100; i += 1) recognition.isAugmentScreen(frame);
