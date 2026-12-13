@@ -134,6 +134,7 @@ for (const id of ['overlayEnabled', 'showWindowAtLaunch', 'openAtLogin']) {
 }
 $('site').addEventListener('click', () => window.aram.open('site'));
 $('download').addEventListener('click', () => window.aram.open('download'));
+$('riotPortal').addEventListener('click', () => window.aram.open('riot'));
 $('quit').addEventListener('click', () => window.aram.quit());
 
 window.aram.onState(render);

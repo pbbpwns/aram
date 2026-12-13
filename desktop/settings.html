@@ -58,6 +58,8 @@
     #theme, .riot select, .riot input { box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--text); padding: 5px 8px; font: inherit; }
     .riot form { display: flex; gap: 8px; margin-top: 8px; }
     .riot input { flex: 1; min-width: 0; -webkit-user-select: text; user-select: text; }
+    .riot .how { margin: 8px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+    .riot .how button { font-size: inherit; }
     .update { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 10px 14px; border: 1px solid rgba(231, 191, 85, 0.45); border-radius: 10px; color: var(--gold); }
     .update[hidden] { display: none; }
     footer { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px 18px; color: var(--muted); font-size: 12px; }
@@ -135,6 +137,7 @@
         <input id="riotKey" type="password" placeholder="Paste a Riot API key (RGAPI-…)" autocomplete="off" spellcheck="false">
         <button type="submit">Save</button>
       </form>
+      <p class="how">Get a key at <button type="button" class="link" id="riotPortal">developer.riotgames.com</button>: sign in with your Riot account and copy the <b>Development API Key</b> from your dashboard. It expires every 24 hours; regenerate it there and paste the new one.</p>
     </div>
     <div class="update" id="update" hidden>
       <span id="updateText">Update available</span>

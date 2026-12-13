@@ -285,7 +285,7 @@ function showSettings() {
   }
   settingsWindow = new BrowserWindow({
     width: 780,
-    height: 640,
+    height: 700,
     resizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -531,7 +531,8 @@ app.whenReady().then(async () => {
   if (process.env.ARAM_RIOT_KEY) setRiotKey(process.env.ARAM_RIOT_KEY);
   ipcMain.handle('settings:state', () => uiState());
   ipcMain.on('settings:set', (event, key, value) => setSetting(key, value));
-  ipcMain.on('settings:open', (event, target) => shell.openExternal(target === 'download' ? DOWNLOAD_URL : SITE_URL));
+  const LINKS = { site: SITE_URL, download: DOWNLOAD_URL, riot: 'https://developer.riotgames.com/' };
+  ipcMain.on('settings:open', (event, target) => { if (LINKS[target]) shell.openExternal(LINKS[target]); });
   ipcMain.on('settings:quit', () => app.quit());
   ipcMain.on('settings:dismiss-result', () => { result = null; });
   // Share: screenshot just the result card (rect in page pixels) and put it on the clipboard.
