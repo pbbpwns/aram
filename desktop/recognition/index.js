@@ -33,11 +33,13 @@
     return { left: 0, top, width: frame.width, height: bottom - top };
   }
 
-  // League's window bounds in screen points (title bar included) -> game area in capture pixels.
+  // League's window bounds in screen points -> game area in capture pixels. titleBar defaults to the macOS one
+  // (window bounds include it there); Windows passes the client area with titleBar 0.
   function windowArea(bounds, pixelsPerPoint) {
-    const top = Math.round((bounds.y + TITLE_BAR_POINTS) * pixelsPerPoint);
+    const titleBar = bounds.titleBar ?? TITLE_BAR_POINTS;
+    const top = Math.round((bounds.y + titleBar) * pixelsPerPoint);
     const left = Math.round(bounds.x * pixelsPerPoint);
-    return { left, top, width: Math.round(bounds.width * pixelsPerPoint), height: Math.round((bounds.height - TITLE_BAR_POINTS) * pixelsPerPoint) };
+    return { left, top, width: Math.round(bounds.width * pixelsPerPoint), height: Math.round((bounds.height - titleBar) * pixelsPerPoint) };
   }
 
   function boxAt(area, offset, box) {

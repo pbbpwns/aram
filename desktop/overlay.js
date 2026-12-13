@@ -21,7 +21,7 @@ let busy = false;
 // While the augment screen is open: { area, states, results: [{ name, rank, total } | null] x3, readUntil }.
 // area is where the game sits in the full-resolution capture.
 let current = null;
-// League's window in screen points while a game runs ({ x, y, width, height, layer }), or null if unknown.
+// League's game area in screen points while a game runs ({ x, y, width, height, titleBar? }), or null when it fills the screen.
 let leagueWindow = null;
 
 window.overlay.onLeagueWindow((bounds) => { leagueWindow = bounds; });
@@ -66,8 +66,8 @@ async function tick() {
   busy = true;
   try {
     const frame = grab(small, CHECK_HEIGHT);
-    // Windowed mode (an ordinary layer-0 window): the game is that window minus its title bar. Otherwise it fills the screen.
-    const windowed = leagueWindow && leagueWindow.layer === 0;
+    // Windowed mode (or any Windows window): lay the cards out in League's window. Otherwise the game fills the screen.
+    const windowed = Boolean(leagueWindow);
     const smallArea = windowed ? windowArea(leagueWindow, frame.width / screen.width) : gameArea(frame);
     if (!isAugmentScreen(frame, smallArea)) {
       if (current) { current = null; render(); }

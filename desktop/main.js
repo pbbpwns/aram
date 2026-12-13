@@ -55,6 +55,8 @@ function liveGame() {
   });
 }
 
+const GAME_WINDOW_TITLE = 'League of Legends (TM) Client';
+
 // macOS: League's game window in screen points, via JXA (no extra permission beyond Screen Recording, which exposes window names).
 // layer 0 is an ordinary titled window, i.e. League's Windowed mode.
 const WINDOW_SCRIPT = `
@@ -63,20 +65,58 @@ const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOp
 let found = null;
 for (let i = 0; i < list.count && !found; i += 1) {
   const window = list.objectAtIndex(i);
-  if (ObjC.unwrap(window.objectForKey('kCGWindowName')) !== 'League of Legends (TM) Client') continue;
+  if (ObjC.unwrap(window.objectForKey('kCGWindowName')) !== '${GAME_WINDOW_TITLE}') continue;
   const bounds = window.objectForKey('kCGWindowBounds');
   found = { layer: ObjC.unwrap(window.objectForKey('kCGWindowLayer')) };
   for (const key of ['X', 'Y', 'Width', 'Height']) found[key.toLowerCase()] = ObjC.unwrap(bounds.objectForKey(key));
 }
 JSON.stringify(found);`;
 
-function leagueWindow() {
-  if (process.platform !== 'darwin') return Promise.resolve(null);
+function macGameWindow() {
   return new Promise((resolve) => {
     execFile('osascript', ['-l', 'JavaScript', '-e', WINDOW_SCRIPT], { timeout: 2000 }, (error, stdout) => {
-      try { resolve(error ? null : JSON.parse(stdout)); } catch { resolve(null); }
+      let found = null;
+      try { found = error ? null : JSON.parse(stdout); } catch { /* treated as not found */ }
+      // Borderless (layer 1000) fills the screen, which the overlay handles without window bounds.
+      resolve(found && found.layer === 0 ? { x: found.x, y: found.y, width: found.width, height: found.height } : null);
     });
   });
+}
+
+// Windows: the exact rectangle League draws into (client area), via user32 through koffi, so no title-bar or
+// display-scaling guesses are needed. Works for Borderless and Windowed alike.
+let user32 = null;
+function windowsGameWindow() {
+  if (!user32) {
+    const koffi = require('koffi');
+    const library = koffi.load('user32.dll');
+    koffi.struct('RECT', { left: 'long', top: 'long', right: 'long', bottom: 'long' });
+    koffi.struct('POINT', { x: 'long', y: 'long' });
+    user32 = {
+      FindWindowW: library.func('void * __stdcall FindWindowW(const char16_t *className, const char16_t *windowName)'),
+      GetClientRect: library.func('int __stdcall GetClientRect(void *window, _Out_ RECT *rect)'),
+      ClientToScreen: library.func('int __stdcall ClientToScreen(void *window, _Inout_ POINT *point)'),
+    };
+  }
+  const handle = user32.FindWindowW(null, GAME_WINDOW_TITLE);
+  if (!handle) return null;
+  const client = {};
+  const origin = { x: 0, y: 0 };
+  if (!user32.GetClientRect(handle, client) || !user32.ClientToScreen(handle, origin) || !client.right || !client.bottom) return null;
+  // Physical pixels -> Electron's points, the unit the overlay page measures the screen in.
+  const bounds = screen.screenToDipRect(null, { x: origin.x, y: origin.y, width: client.right, height: client.bottom });
+  return { ...bounds, titleBar: 0 };
+}
+
+// League's game area in screen points ({ x, y, width, height, titleBar? }), or null when it fills the screen or is unknown.
+async function leagueWindow() {
+  try {
+    if (process.platform === 'darwin') return await macGameWindow();
+    if (process.platform === 'win32') return windowsGameWindow();
+  } catch (error) {
+    console.warn(`League window lookup failed: ${error.message}`);
+  }
+  return null;
 }
 
 function championSlug(game) {
@@ -133,8 +173,15 @@ function showDemo(display) {
 
 app.whenReady().then(async () => {
   if (process.platform === 'darwin') app.dock.hide();
-  tray = new Tray(nativeImage.createEmpty());
-  if (process.platform === 'darwin') tray.setTitle('ARAM');
+  if (process.platform === 'darwin') {
+    tray = new Tray(nativeImage.createEmpty());
+    tray.setTitle('ARAM');
+  } else {
+    // Windows trays have no text; left-click opens the same menu as right-click.
+    tray = new Tray(path.join(__dirname, 'tray.png'));
+    tray.setToolTip('ARAM Overlay');
+    tray.on('click', () => tray.popUpContextMenu());
+  }
   setStatus('Loading augment data…');
   try {
     overlayData = await loadOverlayData();

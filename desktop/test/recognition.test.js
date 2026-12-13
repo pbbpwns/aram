@@ -71,7 +71,12 @@ async function main() {
       assert.ok(recognition.isAugmentScreen(frame, area), `${fixture.file}: should detect the augment screen`);
       assert.ok(!recognition.isAugmentScreen(paintedBand(frame, area, 0.68, 0.73), area), `${fixture.file}: should not detect without buttons`);
       assert.ok(!recognition.isAugmentScreen(paintedBand(frame, area, 0.39, 0.44), area), `${fixture.file}: should not detect without cards`);
-      if (!fixture.window) {
+      if (fixture.window) {
+        // Windows reports the client area (title bar excluded), which must give the same game area.
+        const { x, y, width, height } = fixture.window;
+        const client = { x, y: y + 32, width, height: height - 32, titleBar: 0 };
+        assert.deepStrictEqual(recognition.windowArea(client, frame.width / fixture.screenWidth), area, `${fixture.file}: client-area bounds`);
+      } else {
         assert.deepStrictEqual(area, { left: 0, top: 0, width: frame.width, height: frame.height }, `${fixture.file}: game area without notch`);
         assert.deepStrictEqual(recognition.buttonStates(resized(frame, 540)), fixture.buttons, `${fixture.file}: button states at 540p`);
         const notched = belowNotch(frame, Math.round(frame.height * 0.03));
