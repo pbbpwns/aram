@@ -8,12 +8,13 @@ const overlay = require('../../data/overlay.json');
 
 // Hand-labelled screenshots; add new ones (e.g. friends' F12 shots) here.
 // window: League's window bounds in points (as the overlay looks them up) on a screen screenWidth points wide.
+// cardButton: whether the augment (card) button is on screen; the game-start screen has none.
 const fixtures = [
-  { file: 'start-lv3-1280x720.jpg', buttons: ['ready', 'used', 'ready'], names: ['Bolstered', 'Ultimate Unstoppable', 'First-Aid Kit'] },
-  { file: 'lv21-2000x1295.jpg', buttons: ['ready', 'ready', 'ready'], names: ['Homeguard', 'ADAPt', 'Ultimate Unstoppable'] },
-  { file: 'illaoi-gold-lv6-2000x1295.jpg', buttons: ['ready', 'ready', 'ready'], names: ['Still Here', 'Shrink Ray', 'Arcane Axiom'] },
+  { file: 'start-lv3-1280x720.jpg', cardButton: false, buttons: ['ready', 'used', 'ready'], names: ['Bolstered', 'Ultimate Unstoppable', 'First-Aid Kit'] },
+  { file: 'lv21-2000x1295.jpg', cardButton: true, buttons: ['ready', 'ready', 'ready'], names: ['Homeguard', 'ADAPt', 'Ultimate Unstoppable'] },
+  { file: 'illaoi-gold-lv6-2000x1295.jpg', cardButton: true, buttons: ['ready', 'ready', 'ready'], names: ['Still Here', 'Shrink Ray', 'Arcane Axiom'] },
   {
-    file: 'windowed-all-used-3840x2486.jpg', buttons: ['used', 'used', 'used'], names: ['Totentanz', "Urf's Champion", 'Jeweled Gauntlet'],
+    file: 'windowed-all-used-3840x2486.jpg', cardButton: true, buttons: ['used', 'used', 'used'], names: ['Totentanz', "Urf's Champion", 'Jeweled Gauntlet'],
     window: { x: 0, y: 38, width: 1920, height: 1125 }, screenWidth: 1920,
   },
 ];
@@ -56,6 +57,25 @@ function paintedBand(frame, area, from, to) {
   return copy;
 }
 
+// An augment banked with the augment screen closed: only the card button shows.
+const banked = { file: 'banked-closed-lv13-2000x1295.jpg' };
+
+// The card-button check must not fire anywhere else in a frame: slide it over a coarse grid away from the real button.
+function cardButtonElsewhere(frame, area) {
+  const step = Math.round(area.height * 0.03);
+  for (let dy = -Math.round(area.height * 0.75); dy <= Math.round(area.height * 0.18); dy += step) {
+    for (let dx = -Math.round(area.width / 2); dx <= Math.round(area.width / 2); dx += step) {
+      if (Math.abs(dy) < area.height * 0.05 && Math.abs(dx) < area.height * 0.2) continue;
+      const shifted = { ...area, top: area.top + dy, left: area.left + dx };
+      const centre = shifted.left + shifted.width / 2;
+      const inside = shifted.top + 0.76 * shifted.height >= 0 && shifted.top + 0.81 * shifted.height < frame.height
+        && centre - 0.075 * shifted.height >= 0 && centre + 0.075 * shifted.height < frame.width;
+      if (inside && recognition.hasAugmentButton(frame, shifted)) return `${dx},${dy}`;
+    }
+  }
+  return null;
+}
+
 async function main() {
   const cachePath = path.join(__dirname, '..', '.cache');
   fs.mkdirSync(cachePath, { recursive: true });
@@ -68,6 +88,8 @@ async function main() {
       const frame = load(fixture.file);
       const area = fixture.window ? recognition.windowArea(fixture.window, frame.width / fixture.screenWidth) : recognition.gameArea(frame);
       assert.deepStrictEqual(recognition.buttonStates(frame, area), fixture.buttons, `${fixture.file}: button states`);
+      assert.strictEqual(recognition.hasAugmentButton(frame, area), fixture.cardButton, `${fixture.file}: card button`);
+      assert.strictEqual(cardButtonElsewhere(frame, area), null, `${fixture.file}: card button check fires elsewhere`);
       assert.ok(recognition.isAugmentScreen(frame, area), `${fixture.file}: should detect the augment screen`);
       assert.ok(!recognition.isAugmentScreen(paintedBand(frame, area, 0.68, 0.73), area), `${fixture.file}: should not detect without buttons`);
       assert.ok(!recognition.isAugmentScreen(paintedBand(frame, area, 0.39, 0.44), area), `${fixture.file}: should not detect without cards`);
@@ -101,6 +123,10 @@ async function main() {
       }
       console.log(`    screen check ${checkMs.toFixed(2)} ms/frame, OCR of 3 names ${ocrMs.toFixed(0)} ms`);
     }
+    const bankedFrame = load(banked.file);
+    assert.ok(recognition.hasAugmentButton(bankedFrame), `${banked.file}: card button while banked`);
+    assert.ok(!recognition.isAugmentScreen(bankedFrame), `${banked.file}: augment screen closed`);
+    assert.strictEqual(cardButtonElsewhere(bankedFrame, recognition.gameArea(bankedFrame)), null, `${banked.file}: card button check fires elsewhere`);
   } finally {
     await reader.terminate();
   }

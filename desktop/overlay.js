@@ -1,21 +1,28 @@
 // Overlay renderer: captures the screen while a game runs, watches for the augment screen and draws a rank badge per card.
-const { gameArea, windowArea, layout, buttonStates, isAugmentScreen, nameImage } = window.AramRecognition;
+const { gameArea, windowArea, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage } = window.AramRecognition;
 
 const CHECK_MS = 500;
-// The screen check only needs coarse colours, so it runs on a small copy of the frame.
-const CHECK_HEIGHT = 540;
+// Captured at most 1080 pixels tall: the 12 test names still match exactly, and a frame copies out in a few ms.
+// Full Retina/4K captures cost 25-50 ms per check and stalled the GPU.
+const CAPTURE_HEIGHT = 1080;
 // Keep re-reading names for a moment after the screen opens or a card is rerolled, while the cards animate in.
 const SETTLE_MS = 2000;
 const RETRY_MS = 8000;
+// After a trigger (augment level or death), give the screen or card button this long to appear before giving up,
+// then stop capturing once neither has been seen for STOP_MS.
+const GRACE_MS = 5000;
+const STOP_MS = 1500;
 // Badges sit in the empty lower half of each card, clear of the name and the reroll button, so they never disturb reading.
 const BADGE_TOP = 0.56;
 const TOP_RANKS = 3;
 
 const badges = document.getElementById('badges');
-const small = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-const full = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
 let stream = null;
-let video = null;
+// Newest captured VideoFrame not yet checked; null when the screen has not changed since the last check.
+let pending = null;
+// Size of the last checked frame, for placing badges.
+let frameSize = null;
+let pixels = null;
 let timer = null;
 let busy = false;
 // While the augment screen is open: { area, states, results: [{ name, rank, total } | null] x3, readUntil }.
@@ -26,59 +33,112 @@ let leagueWindow = null;
 
 window.overlay.onLeagueWindow((bounds) => { leagueWindow = bounds; });
 
-window.overlay.onChampion(async (champion) => {
-  if (champion && !stream) await startCapture();
-  if (!champion && stream) stopCapture();
+let champion = null;
+let capturePaused = false;
+// While watching: { since, lastSeen } (performance.now() times); null when not capturing.
+let watching = null;
+window.overlay.onChampion((next) => { champion = next; if (!champion) watching = null; updateCapture(); });
+window.overlay.onTests((tests) => { capturePaused = tests.capturePaused; updateCapture(); });
+window.overlay.onWatch((reason) => {
+  console.log(`[watch] start (${reason})`);
+  watching = { since: performance.now(), lastSeen: 0 };
+  updateCapture();
 });
+
+async function updateCapture() {
+  const wanted = Boolean(champion) && Boolean(watching) && !capturePaused;
+  if (wanted && !stream) await startCapture();
+  if (!wanted && stream) stopCapture();
+}
+
+// ARAM_PROFILE=1: time each part of the check and log a summary every 10 s.
+const timings = {};
+function record(name, elapsed) {
+  const entry = timings[name] || (timings[name] = { count: 0, total: 0, max: 0 });
+  entry.count += 1;
+  entry.total += elapsed;
+  entry.max = Math.max(entry.max, elapsed);
+}
+function timed(name, work) {
+  const started = performance.now();
+  const result = work();
+  record(name, performance.now() - started);
+  return result;
+}
+window.overlay.onProfile(() => setInterval(() => {
+  const summary = Object.entries(timings).map(([name, { count, total, max }]) => `${name} ${count}x avg ${(total / count).toFixed(1)} ms max ${max.toFixed(1)} ms`).join(', ');
+  console.log(`[profile] page: ${summary || 'idle'}`);
+  for (const name of Object.keys(timings)) delete timings[name];
+}, 10000));
 
 async function startCapture() {
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 2 }, audio: false });
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 2, height: { max: CAPTURE_HEIGHT } }, audio: false });
   } catch (error) {
     window.overlay.status(`Screen capture failed: allow Screen Recording in System Settings (${error.message})`);
     return;
   }
-  video = document.createElement('video');
-  video.muted = true;
-  video.srcObject = stream;
-  await video.play();
-  console.log(`Capturing ${video.videoWidth}x${video.videoHeight}`);
+  const track = stream.getVideoTracks()[0];
+  const { width, height, frameRate } = track.getSettings();
+  console.log(`Capturing ${width}x${height} @ ${frameRate} fps`);
+  readFrames(new MediaStreamTrackProcessor({ track }).readable.getReader());
   timer = setInterval(tick, CHECK_MS);
+}
+
+// WebCodecs hands over each captured frame directly: copying its pixels out needs no canvas draw and no GPU readback.
+// The capturer only sends a frame when the screen changes, so keep just the newest.
+async function readFrames(reader) {
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    if (pending) pending.close();
+    pending = value;
+  }
 }
 
 function stopCapture() {
   clearInterval(timer);
   stream.getTracks().forEach((track) => track.stop());
   stream = null;
+  if (pending) pending.close();
+  pending = null;
   current = null;
   render();
 }
 
-function grab(context, height) {
-  const width = Math.round((video.videoWidth * height) / video.videoHeight);
-  if (context.canvas.width !== width || context.canvas.height !== height) Object.assign(context.canvas, { width, height });
-  context.drawImage(video, 0, 0, width, height);
-  return context.getImageData(0, 0, width, height);
+async function copyFrame(videoFrame) {
+  const { width, height } = videoFrame.visibleRect;
+  if (!pixels || pixels.length !== width * height * 4) pixels = new Uint8ClampedArray(width * height * 4);
+  await videoFrame.copyTo(pixels, { format: 'RGBA' });
+  return { width, height, data: pixels };
 }
 
 async function tick() {
-  if (busy || !video.videoHeight) return;
+  if (busy || !pending) return;
   busy = true;
+  const videoFrame = pending;
+  pending = null;
   try {
-    const frame = grab(small, CHECK_HEIGHT);
+    const started = performance.now();
+    const frame = await copyFrame(videoFrame);
+    record('copy', performance.now() - started);
+    if (!watching) return;
+    frameSize = { width: frame.width, height: frame.height };
     // Windowed mode (or any Windows window): lay the cards out in League's window. Otherwise the game fills the screen.
-    const windowed = Boolean(leagueWindow);
-    const smallArea = windowed ? windowArea(leagueWindow, frame.width / screen.width) : gameArea(frame);
-    if (!isAugmentScreen(frame, smallArea)) {
+    const area = leagueWindow ? windowArea(leagueWindow, frame.width / screen.width) : gameArea(frame);
+    const open = timed('check', () => isAugmentScreen(frame, area));
+    const now = performance.now();
+    if (open || hasAugmentButton(frame, area)) watching.lastSeen = now;
+    if (!open) {
       if (current) { current = null; render(); }
+      if (now - Math.max(watching.lastSeen, watching.since + GRACE_MS) > STOP_MS) {
+        console.log('[watch] stop (no augment waiting)');
+        watching = null;
+        updateCapture();
+      }
       return;
     }
-    const now = performance.now();
-    const states = buttonStates(frame, smallArea);
-    const scale = video.videoHeight / CHECK_HEIGHT;
-    const area = windowed
-      ? windowArea(leagueWindow, video.videoWidth / screen.width)
-      : { left: 0, top: Math.round(smallArea.top * scale), width: video.videoWidth, height: Math.round(smallArea.height * scale) };
+    const states = buttonStates(frame, area);
     if (!current) current = { area, states, results: [null, null, null], readUntil: now + SETTLE_MS };
     if (states.some((state, slot) => state !== current.states[slot])) {
       // A reroll: forget that card's old name until the new one reads.
@@ -89,13 +149,16 @@ async function tick() {
     const unread = current.results.some((result) => !result || !result.name);
     if (now > current.readUntil && (!unread || now > current.readUntil + RETRY_MS)) return;
 
-    const fullFrame = grab(full, video.videoHeight);
-    const images = layout(fullFrame, current.area).map((card) => nameImage(fullFrame, card.name));
+    current.area = area;
+    const images = layout(frame, area).map((card) => nameImage(frame, card.name));
+    const ocrStarted = performance.now();
     const results = await window.overlay.readNames(images);
+    record('ocr', performance.now() - ocrStarted);
     // Keep a confident earlier read rather than replacing it with an unreadable mid-animation frame.
     if (current) current.results = results.map((result, slot) => (result.name ? result : current.results[slot] || result));
     render();
   } finally {
+    videoFrame.close();
     busy = false;
   }
 }
@@ -104,8 +167,8 @@ function render() {
   badges.replaceChildren();
   if (!current) return;
   // Capture pixels -> screen points, minus where macOS actually put the window (it keeps it below the menu bar).
-  const toScreen = screen.width / video.videoWidth;
-  const cards = layout({ width: video.videoWidth, height: video.videoHeight }, current.area);
+  const toScreen = screen.width / frameSize.width;
+  const cards = layout(frameSize, current.area);
   current.results.forEach((result, slot) => {
     const box = cards[slot].name;
     const badge = document.createElement('div');

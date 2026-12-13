@@ -21,10 +21,38 @@ let reader = null;
 let overlayWindow = null;
 let tray = null;
 let champion = null;
+let statusText = '';
+// Test switches in the tray menu, for measuring what the overlay costs in frames (see README: Measuring FPS cost).
+const tests = { capturePaused: false, overlayHidden: false };
+const PROFILE = Boolean(process.env.ARAM_PROFILE);
+// ARAM_TESTS=capturePaused,overlayHidden starts with those switches on (scripted measurements).
+for (const name of (process.env.ARAM_TESTS || '').split(',')) if (name in tests) tests[name] = true;
 
 function setStatus(text) {
-  console.log(text);
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: text, enabled: false }, { type: 'separator' }, { label: 'Quit', role: 'quit' }]));
+  if (text !== statusText) console.log(text);
+  statusText = text;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: text, enabled: false },
+    { type: 'separator' },
+    { label: 'Pause screen capture (test)', type: 'checkbox', checked: tests.capturePaused, click: (item) => setTest('capturePaused', item.checked) },
+    { label: 'Hide overlay window (test)', type: 'checkbox', checked: tests.overlayHidden, click: (item) => setTest('overlayHidden', item.checked) },
+    { type: 'separator' },
+    { label: 'Quit', role: 'quit' },
+  ]));
+}
+
+function setTest(name, on) {
+  tests[name] = on;
+  console.log(`[test] ${new Date().toISOString().slice(11, 19)} ${name} = ${on}`);
+  if (name === 'overlayHidden') { if (on) overlayWindow.hide(); else overlayWindow.showInactive(); }
+  overlayWindow.webContents.send('tests', tests);
+  setStatus(statusText);
+}
+
+// ARAM_PROFILE=1: every 10 s, CPU per Electron process (the overlay page logs its own capture timings alongside).
+function logProcessUsage() {
+  const usage = app.getAppMetrics().map((metric) => `${metric.type} ${metric.cpu.percentCPUUsage.toFixed(1)}%`).join(', ');
+  console.log(`[profile] ${new Date().toISOString().slice(11, 19)} cpu: ${usage}`);
 }
 
 // Fetch once per launch; fall back to the copy saved by the last successful fetch.
@@ -119,9 +147,12 @@ async function leagueWindow() {
   return null;
 }
 
-function championSlug(game) {
+function ownPlayer(game) {
   const me = game && game.activePlayer;
-  const player = me && (game.allPlayers || []).find((entry) => (me.riotId && entry.riotId === me.riotId) || entry.summonerName === me.summonerName);
+  return (me && (game.allPlayers || []).find((entry) => (me.riotId && entry.riotId === me.riotId) || entry.summonerName === me.summonerName)) || null;
+}
+
+function championSlug(player) {
   if (!player) return null;
   const raw = (player.rawChampionName || '').replace('game_character_displayname_', '').toLowerCase();
   if (overlayData.champions[raw]) return raw;
@@ -135,9 +166,35 @@ function setChampion(next) {
   setStatus(champion ? `In game: ${overlayData.champions[champion].name}` : 'Waiting for a game');
 }
 
+// Screen capture costs the game frames, so the overlay only captures while an augment can be on screen.
+// Augments are offered at these levels (the first at game start) and can be banked; the augment screen also pops up on
+// death while one is banked. The overlay page stops watching once neither the screen nor the card button shows.
+const AUGMENT_LEVELS = [3, 7, 11, 15, 21];
+let lastLevel = 0;
+let wasDead = false;
+
+function watchReason(game, player) {
+  const level = game.activePlayer.level || 0;
+  const crossed = AUGMENT_LEVELS.find((augmentLevel) => lastLevel < augmentLevel && augmentLevel <= level);
+  const died = player.isDead && !wasDead;
+  lastLevel = level;
+  wasDead = player.isDead;
+  if (crossed) return `level ${crossed}`;
+  return died ? 'death' : null;
+}
+
 let lastWindow = 'null';
 async function pollGame() {
-  setChampion(DEMO_IMAGE ? DEMO_CHAMPION : championSlug(await liveGame()));
+  if (DEMO_IMAGE) {
+    if (!champion) { setChampion(DEMO_CHAMPION); overlayWindow.webContents.send('watch', 'demo'); }
+  } else {
+    const game = await liveGame();
+    const player = ownPlayer(game);
+    setChampion(championSlug(player));
+    if (!champion) { lastLevel = 0; wasDead = false; }
+    const reason = champion && watchReason(game, player);
+    if (reason) overlayWindow.webContents.send('watch', reason);
+  }
   const window = JSON.stringify(champion && !DEMO_IMAGE ? await leagueWindow() : null);
   if (window !== lastWindow) overlayWindow.webContents.send('league-window', JSON.parse(window));
   lastWindow = window;
@@ -213,7 +270,12 @@ app.whenReady().then(async () => {
   if (DEMO_IMAGE) showDemo(display);
   overlayWindow = createOverlay(display);
   overlayWindow.webContents.once('did-finish-load', () => {
+    if (PROFILE) {
+      overlayWindow.webContents.send('profile', true);
+      setInterval(logProcessUsage, 10000);
+    }
     setStatus('Waiting for a game');
+    for (const name of Object.keys(tests)) if (tests[name]) setTest(name, true);
     pollGame();
   });
 });

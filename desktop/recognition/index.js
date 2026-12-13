@@ -9,6 +9,9 @@
   const CARD_OFFSETS = [-0.34, 0, 0.34];
   const NAME_BOX = { top: 0.395, bottom: 0.43, halfWidth: 0.12 };
   const BUTTON_BOX = { top: 0.692, bottom: 0.718, halfWidth: 0.025 };
+  // The augment (card) button under the cards; it also stays on the HUD while an augment is banked.
+  const CARD_BUTTON_FILL = { top: 0.775, bottom: 0.81, halfWidth: 0.075 };
+  const CARD_BUTTON_RIM = { top: 0.762, bottom: 0.768, halfWidth: 0.075 };
   // League's Windowed-mode title bar on macOS, in points (measured on a MacBook Air).
   const TITLE_BAR_POINTS = 32;
   const OCR_CHARACTERS = " !',-2:?ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -72,6 +75,7 @@
   const isWarm = (r, g, b) => r >= 45 && r > g && g > b && r - b >= 30;
   const isGrey = (r, g, b) => Math.max(r, g, b) - Math.min(r, g, b) < 18 && r >= 25;
   const isDark = (r, g, b) => Math.max(r, g, b) < 60;
+  const isTeal = (r, g, b) => r < 60 && g >= 55 && b >= g && g - r >= 35;
 
   function buttonStates(frame, area) {
     return layout(frame, area).map(({ button }) => {
@@ -91,6 +95,11 @@
   function luminance(frame, x, y) {
     const index = (Math.min(frame.height - 1, Math.max(0, y)) * frame.width + Math.min(frame.width - 1, Math.max(0, x))) * 4;
     return 0.299 * frame.data[index] + 0.587 * frame.data[index + 1] + 0.114 * frame.data[index + 2];
+  }
+
+  // Teal fill inside a gold rim: an augment is waiting (banked, or the augment screen is open). The rim rules out icy map.
+  function hasAugmentButton(frame, area = wholeFrame(frame)) {
+    return pixelShare(frame, boxAt(area, 0, CARD_BUTTON_FILL), isTeal) > 0.6 && pixelShare(frame, boxAt(area, 0, CARD_BUTTON_RIM), isWarm) > 0.4;
   }
 
   // White title text on a dark card -> smoothly upscaled, inverted greyscale (dark text on light), written as a binary PGM
@@ -171,5 +180,5 @@
     return position >= 0 ? { rank: position + 1, total: champion.order.length } : null;
   }
 
-  return { gameArea, windowArea, layout, buttonStates, isAugmentScreen, nameImage, matchName, createReader, rankFor };
+  return { gameArea, windowArea, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage, matchName, createReader, rankFor };
 });
