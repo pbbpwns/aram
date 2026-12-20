@@ -6,12 +6,14 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   // The augment screen scales with screen height and is centred horizontally; values are fractions of the height.
   // Measured on 1280x720 and 2000x1295 captures.
-  const CARD_OFFSETS = [-0.34, 0, 0.34];
+  // Cards are 0.34 apart, centred; some offers (e.g. a bonus augment) show 4 cards instead of 3.
+  const CARD_COUNTS = [4, 3];
+  const cardOffsets = (count) => Array.from({ length: count }, (_, slot) => (slot - (count - 1) / 2) * 0.34);
   const NAME_BOX = { top: 0.395, bottom: 0.43, halfWidth: 0.12 };
   const BUTTON_BOX = { top: 0.692, bottom: 0.718, halfWidth: 0.025 };
   // Side panel (skill order, builds): the strip right of the cards (whose right edge is ~0.49 game heights from the
   // centre), centred on the cards' middle, clear of the teammate portraits lower down the right edge.
-  const SIDE_PANEL = { left: 0.52, rightMargin: 0.02, centre: 0.42, minWidth: 0.2, maxWidth: 0.34 };
+  const SIDE_PANEL = { left: 0.52, rightMargin: 0.02, centre: 0.42, leftFourCards: 0.68, minWidth: 0.2, maxWidth: 0.34 };
   // The shop window's gold frame (measured on a 2000x1295 capture): vertical edges at these offsets from the centre,
   // top edge at SHOP.top. With the shop open the side panel moves into the strip right of it.
   const SHOP = { left: -0.417, right: 0.548, top: 0.067, spanTop: 0.1, spanBottom: 0.72, slack: 0.008, panelGap: 0.015 };
@@ -52,8 +54,9 @@
   }
 
   // Where the side panel goes in the game area, or null when the screen is too narrow (e.g. 4:3).
-  function sidePanelBox(area) {
-    const left = area.left + area.width / 2 + SIDE_PANEL.left * area.height;
+  // 4 cards reach ~0.66 game heights from the centre, so the strip right of them is too narrow on all but ultrawide screens.
+  function sidePanelBox(area, count = 3) {
+    const left = area.left + area.width / 2 + (count === 4 ? SIDE_PANEL.leftFourCards : SIDE_PANEL.left) * area.height;
     const width = Math.min(area.left + area.width - SIDE_PANEL.rightMargin * area.height - left, SIDE_PANEL.maxWidth * area.height);
     if (width < SIDE_PANEL.minWidth * area.height) return null;
     return { left: Math.round(left), width: Math.round(width), centreY: Math.round(area.top + SIDE_PANEL.centre * area.height) };
@@ -109,8 +112,8 @@
   }
 
   // area: where the game is drawn inside the frame (see gameArea); defaults to the whole frame.
-  function layout(frame, area = wholeFrame(frame)) {
-    return CARD_OFFSETS.map((offset) => ({ name: boxAt(area, offset, NAME_BOX), button: boxAt(area, offset, BUTTON_BOX) }));
+  function layout(frame, area = wholeFrame(frame), count = 3) {
+    return cardOffsets(count).map((offset) => ({ name: boxAt(area, offset, NAME_BOX), button: boxAt(area, offset, BUTTON_BOX) }));
   }
 
   function pixelShare(frame, box, test) {
@@ -132,8 +135,8 @@
   const isDark = (r, g, b) => Math.max(r, g, b) < 60;
   const isTeal = (r, g, b) => r < 60 && g >= 55 && b >= g && g - r >= 35;
 
-  function buttonStates(frame, area) {
-    return layout(frame, area).map(({ button }) => {
+  function buttonStates(frame, area, count = 3) {
+    return layout(frame, area, count).map(({ button }) => {
       if (pixelShare(frame, button, isWarm) > 0.5) return 'ready';
       if (pixelShare(frame, button, isGrey) > 0.5) return 'used';
       return 'none';
@@ -142,10 +145,14 @@
 
   // Cheap per-frame check: the screen is open when every slot has a reroll button (available or used) under a card
   // whose name sits on the dark card background (over 80% dark on every capture so far).
-  function isAugmentScreen(frame, area) {
-    const cards = layout(frame, area);
-    return buttonStates(frame, area).every((state) => state !== 'none') && cards.every(({ name }) => pixelShare(frame, name, isDark) > 0.6);
+  // Returns how many cards are offered (4 or 3), or 0 when the augment screen is not open.
+  function cardCount(frame, area = wholeFrame(frame)) {
+    return CARD_COUNTS.find((count) => {
+      const cards = layout(frame, area, count);
+      return buttonStates(frame, area, count).every((state) => state !== 'none') && cards.every(({ name }) => pixelShare(frame, name, isDark) > 0.6);
+    }) || 0;
   }
+  const isAugmentScreen = (frame, area) => cardCount(frame, area) > 0;
 
   function luminance(frame, x, y) {
     const index = (Math.min(frame.height - 1, Math.max(0, y)) * frame.width + Math.min(frame.width - 1, Math.max(0, x))) * 4;
@@ -217,8 +224,8 @@
     }
     return {
       readName,
-      async readCards(frame, names, slots = [0, 1, 2], area) {
-        const cards = layout(frame, area);
+      async readCards(frame, names, slots = [0, 1, 2], area, count = 3) {
+        const cards = layout(frame, area, count);
         const results = [];
         for (const slot of slots) results.push({ slot, ...(await readName(nameImage(frame, cards[slot].name), names)) });
         return results;
@@ -235,5 +242,5 @@
     return position >= 0 ? { rank: position + 1, total: champion.order.length } : null;
   }
 
-  return { gameArea, windowArea, sidePanelBox, shopPanelBox, isShopOpen, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage, matchName, createReader, rankFor };
+  return { gameArea, windowArea, sidePanelBox, shopPanelBox, isShopOpen, layout, buttonStates, cardCount, isAugmentScreen, hasAugmentButton, nameImage, matchName, createReader, rankFor };
 });

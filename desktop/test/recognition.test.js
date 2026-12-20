@@ -142,6 +142,15 @@ async function main() {
     // Its panel goes right of the shop's right frame edge (x = 1709 here) and inside the screen.
     const shopPanel = recognition.shopPanelBox(shopArea);
     assert.ok(shopPanel && shopPanel.left > 1709 && shopPanel.left + shopPanel.width <= shopFrame.width, `${shop.file}: panel right of the shop`);
+    // A 4-card offer (the screenshot has no right-hand room for the side panel).
+    const four = load('four-cards-lv3-2000x1295.jpg');
+    const fourArea = recognition.gameArea(four);
+    assert.strictEqual(recognition.cardCount(four, fourArea), 4, 'four-cards: 4 cards detected');
+    assert.deepStrictEqual(recognition.buttonStates(four, fourArea, 4), ['ready', 'ready', 'ready', 'ready'], 'four-cards: button states');
+    assert.strictEqual(recognition.cardCount(load('lv21-2000x1295.jpg')), 3, 'three-card screen still reads as 3 cards');
+    const fourReads = await reader.readCards(four, overlay.augments, [0, 1, 2, 3], fourArea, 4);
+    assert.deepStrictEqual(fourReads.map((result) => result.name), ['Overflow', 'Arcane Axiom', 'Upgrade Sheen', 'Magic Missile'], 'four-cards: names');
+    assert.strictEqual(recognition.sidePanelBox(fourArea, 4), null, 'four-cards: no room for the side panel');
   } finally {
     await reader.terminate();
   }

@@ -1,5 +1,5 @@
 // Overlay renderer: captures the screen while a game runs, watches for the augment screen and draws a rank badge per card.
-const { gameArea, windowArea, sidePanelBox, shopPanelBox, isShopOpen, layout, buttonStates, isAugmentScreen, hasAugmentButton, nameImage } = window.AramRecognition;
+const { gameArea, windowArea, sidePanelBox, shopPanelBox, isShopOpen, layout, buttonStates, cardCount, hasAugmentButton, nameImage } = window.AramRecognition;
 
 const CHECK_MS = 500;
 // Captured at most 1080 pixels tall: the 12 test names still match exactly, and a frame copies out in a few ms.
@@ -36,7 +36,7 @@ let frameSize = null;
 let pixels = null;
 let timer = null;
 let busy = false;
-// While the augment screen is open: { area, states, results: [{ name, rank, total } | null] x3, readUntil }.
+// While the augment screen is open: { area, count, states, results: [{ name, rank, total } | null] x count, readUntil }.
 // area is where the game sits in the full-resolution capture.
 let current = null;
 // League's game area in screen points while a game runs ({ x, y, width, height, titleBar? }), or null when it fills the screen.
@@ -169,7 +169,8 @@ async function tick() {
     frameSize = { width: frame.width, height: frame.height };
     // Windowed mode (or any Windows window): lay the cards out in League's window. Otherwise the game fills the screen.
     const area = leagueWindow ? windowArea(leagueWindow, frame.width / screen.width) : gameArea(frame);
-    const open = timed('check', () => isAugmentScreen(frame, area));
+    const count = timed('check', () => cardCount(frame, area));
+    const open = count > 0;
     const shop = !open && isShopOpen(frame, area);
     const now = performance.now();
     if (open || shop || hasAugmentButton(frame, area)) watching.lastSeen = now;
@@ -184,8 +185,9 @@ async function tick() {
       }
       return;
     }
-    const states = buttonStates(frame, area);
-    if (!current) current = { area, states, results: [null, null, null], readUntil: now + SETTLE_MS, openedAt: now };
+    const states = buttonStates(frame, area, count);
+    if (current && current.count !== count) current = null;
+    if (!current) current = { area, count, states, results: states.map(() => null), readUntil: now + SETTLE_MS, openedAt: now };
     if (states.some((state, slot) => state !== current.states[slot])) {
       // A reroll: forget that card's old name until the new one reads.
       current.results = current.results.map((result, slot) => (states[slot] === current.states[slot] ? result : null));
@@ -196,7 +198,7 @@ async function tick() {
     if (now > current.readUntil && (!unread || now > current.readUntil + RETRY_MS)) return;
 
     current.area = area;
-    const images = layout(frame, area).map((card) => nameImage(frame, card.name));
+    const images = layout(frame, area, count).map((card) => nameImage(frame, card.name));
     const ocrStarted = performance.now();
     const results = await window.overlay.readNames(images);
     record('ocr', performance.now() - ocrStarted);
@@ -238,8 +240,8 @@ function render() {
     if (shopArea) placePanel(shopArea, shopPanelBox(shopArea), toScreen);
     return;
   }
-  placePanel(current.area, sidePanelBox(current.area), toScreen);
-  const cards = layout(frameSize, current.area);
+  placePanel(current.area, sidePanelBox(current.area, current.count), toScreen);
+  const cards = layout(frameSize, current.area, current.count);
   current.results.forEach((result, slot) => {
     const box = cards[slot].name;
     const badge = document.createElement('div');
